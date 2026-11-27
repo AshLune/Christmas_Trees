@@ -1,0 +1,268 @@
+/* ============================================================================
+   手机端适配层
+   ----------------------------------------------------------------------------
+   触发条件：index.html 在触屏设备上给 <html> 加 .ct-touch（见文件内联脚本）。
+   设计原则：桌面端零影响——所有规则都带 .ct-touch 或 max-width 媒体查询，
+             没有滚轮相关的任何改动（桌面端仍由 OrbitControls 处理滚轮缩放）。
+   ========================================================================== */
+
+/* ---------- 1. 视口高度：优先 dvh，避免手机地址栏收起/展开时的高度跳动 ---------- */
+@supports (height: 100dvh) {
+  .ct-touch .h-screen {
+    height: 100dvh;
+  }
+}
+
+/* ---------- 2. 安全区：刘海 / 灵动岛 / 底部 home 指示条 ---------- */
+.ct-touch [data-ct='hud'] {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 12px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  padding-left: calc(env(safe-area-inset-left, 0px) + 12px);
+}
+
+/* ---------- 3. 标题与副标题在窄屏上收敛，避免和右上角控件抢位置 ---------- */
+@media (max-width: 640px) {
+  .ct-touch [data-ct='hud'] h1 {
+    font-size: 1.75rem;
+    line-height: 1.15;
+  }
+
+  .ct-touch [data-ct='hud'] p {
+    font-size: 0.7rem;
+    letter-spacing: 0.16em;
+    margin-top: 6px;
+  }
+
+  /* “CHRISTMAS EVE IS COMING” 字距过大，窄屏会顶到右边 */
+  .ct-touch [data-ct='hud'] [class*='tracking-[0.4em]'] {
+    font-size: 9px;
+    letter-spacing: 0.18em;
+  }
+}
+
+/* ---------- 4. 触控目标：桌面端 32px 的图标按钮在手机上太难点 ---------- */
+.ct-touch [data-ct='hud'] button {
+  min-height: 40px;
+  min-width: 40px;
+}
+
+.ct-touch [data-ct='hud'] button.p-2 {
+  padding: 10px;
+}
+
+.ct-touch [data-ct='panel'] button {
+  min-height: 40px;
+}
+
+.ct-touch [data-ct='panel'] input[type='color'] {
+  height: 40px;
+  border-radius: 10px;
+}
+
+.ct-touch [data-ct='panel'] input[type='file'] {
+  display: none;
+}
+
+.ct-touch [data-ct='panel'] input[type='range'] {
+  height: 34px;
+  accent-color: #ffd98a;
+}
+
+/* ---------- 5. 设置面板：窄屏由右上角浮层改为底部抽屉 ---------- */
+/* 桌面端的“从右侧滑入”在手机上会让抽屉横向出界，触屏统一改成从下往上 */
+.ct-touch [data-ct='panel'] {
+  animation-name: ct-sheet-in;
+  animation-duration: 0.3s;
+}
+
+@media (max-width: 640px) {
+  .ct-touch [data-ct='panel'] {
+    top: auto;
+    left: calc(env(safe-area-inset-left, 0px) + 10px);
+    right: calc(env(safe-area-inset-right, 0px) + 10px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 64px);
+    width: auto;
+    max-height: 56dvh;
+    padding: 16px;
+    border-radius: 18px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@keyframes ct-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 横屏手机高度更小，抽屉再放宽一点 */
+@media (max-height: 520px) {
+  .ct-touch [data-ct='panel'] {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    left: calc(env(safe-area-inset-left, 0px) + 10px);
+    right: calc(env(safe-area-inset-right, 0px) + 10px);
+    width: auto;
+    max-height: 64dvh;
+  }
+}
+
+/* ---------- 6b. 相册缩略图的“删除”依赖 hover，手机上永远点不到 ---------- */
+/* 改成右上角常驻的小圆形删除按钮（同时解除 HUD 按钮 40px 的最小尺寸约束） */
+.ct-touch [data-ct='album'] button[class*='group-hover:opacity-100'] {
+  opacity: 1;
+  inset: 3px 3px auto auto;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(4, 6, 14, 0.72) !important;
+  border: 1px solid rgba(255, 128, 128, 0.35);
+  backdrop-filter: blur(4px);
+}
+
+.ct-touch [data-ct='album'] button[class*='group-hover:opacity-100'] svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* ---------- 6c. 320~360px 机型：倒计时胶囊压紧，避免折成两行太占地方 ---------- */
+@media (max-width: 380px) {
+  .ct-touch [data-ct='hud'] span[class*='backdrop-blur-md'][class*='rounded-md'] {
+    font-size: 10px;
+    padding: 3px 6px;
+  }
+}
+/* ---------- 6. 回忆相册：固定 w-72(288px) 在 320px 宽机型上会溢出 ---------- */
+@media (max-width: 640px) {
+  .ct-touch [data-ct='album'] {
+    width: min(calc(100vw - 24px), 18rem);
+    max-height: 46dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ---------- 7. 底部操作提示：换成手机端文案后要能自适应换行 ---------- */
+.ct-touch [data-ct='hint'] {
+  font-size: 10px;
+  line-height: 1.7;
+  letter-spacing: 0.14em;
+  padding: 8px 14px;
+  max-width: calc(100vw - 24px);
+  text-align: center;
+}
+
+.ct-touch [data-ct='hintwrap'] {
+  padding-bottom: 2px;
+}
+
+@media (max-height: 480px) {
+  .ct-touch [data-ct='hint'] {
+    display: none;
+  }
+
+  .ct-touch [data-ct='hud'] h1 {
+    font-size: 1.5rem;
+  }
+}
+
+/* ---------- 8. 右上角状态胶囊：小屏压缩，倒计时允许换行 ---------- */
+@media (max-width: 480px) {
+  .ct-touch [data-ct='status'] {
+    padding: 6px 10px;
+    gap: 8px;
+    font-size: 10px;
+  }
+
+  .ct-touch [data-ct='hud'] [class*='gap-1.5'] {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}
+
+/* ---------- 9. 单指长按 → 星光绽放 的触觉/视觉反馈 ---------- */
+.ct-bloom-ring {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 45;
+  opacity: 0;
+  transform: scale(0.55);
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.05s linear,
+    top 0.05s linear;
+  background: transparent;
+  border: 1px solid rgba(255, 217, 138, 0.8);
+  box-shadow:
+    0 0 22px rgba(255, 217, 138, 0.55),
+    0 0 46px rgba(255, 89, 100, 0.3);
+}
+
+.ct-bloom-ring.is-on {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.ct-bloom-ring::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 89, 100, 0.35);
+  animation: ct-bloom-pulse 1.5s ease-out infinite;
+}
+
+@keyframes ct-bloom-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+/* ---------- 10. 移动端禁止长按选中文字 / 拖拽图片 ---------- */
+.ct-touch,
+.ct-touch body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ct-touch input,
+.ct-touch textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.ct-touch button,
+.ct-touch a,
+.ct-touch [role='button'] {
+  touch-action: manipulation;
+}
+
+.ct-touch img {
+  -webkit-user-drag: none;
+  user-drag: none;
+}

@@ -1,0 +1,106 @@
+# 手机端适配说明
+
+本仓库是 Vite 打包后的产物（`index.html` + `assets/` + `mediapipe/` + `audio/`），没有源码工程，
+因此手机端适配全部落在产物上：**新增 2 个文件 + 修改 index.html + 对 bundle 做 4 处最小化字符串补丁**。
+所有改动都以「触屏设备」为开关（`<html class="ct-touch">`），**桌面端行为与原来完全一致**。
+
+## 效果预览（390×844，真实渲染）
+
+| 主页 | 设置（底部抽屉） |
+| --- | --- |
+| ![主页](docs/mobile-home.jpg) | ![设置抽屉](docs/mobile-settings.jpg) |
+
+| 回忆相册（删除按钮常驻右上角） | 单指长按 → 星光绽放 |
+| --- | --- |
+| ![回忆相册](docs/mobile-album.jpg) | ![长按绽放](docs/mobile-bloom.jpg) |
+
+## 一、交互映射
+
+| 桌面端 | 手机端 | 实现方式 |
+| --- | --- | --- |
+| 滚轮缩放（OrbitControls 推拉相机） | **双指张开 = 拉近，双指收拢 = 拉远** | 沿用 OrbitControls 自带的 `touches.TWO = DOLLY_PAN`，本次只确保它不被新加的手势层干扰 |
+| 按住鼠标（`onMouseDown` → `gesture = PINCH`）让星光绽放 | **单指长按 → 星光绽放**，松手结束 | `assets/mobile.js` 判定长按后，向应用根节点派发合成的 `mousedown` / `mouseup`，复用应用自身的绽放逻辑 |
+| 鼠标拖动旋转 | 单指拖动旋转 | OrbitControls 自带，未改动 |
+| `:hover` 显示相册缩略图删除按钮 | 缩略图右上角常驻小圆钮 | `assets/mobile.css` 覆盖 |
+
+长按判定参数（`assets/mobile.js` 顶部常量）：
+
+- `HOLD_MS = 320`：按住 320ms 触发绽放
+- `MOVE_TOL = 14`：长按判定期间手指位移超过 14px 即判定为「拖动旋转」，不触发绽放
+- 第二根手指按下时立即取消长按计时，保证双指缩放不受影响
+- 轻点不会绽放：触屏浏览器在 `touchend` 后补发的合成 `mousedown/mouseup/mousemove` 会被拦截
+
+## 二、改动清单
+
+### 新增
+
+- `assets/mobile.css`：手机端样式层，所有规则都限定在 `.ct-touch` 或窄屏媒体查询下
+- `assets/mobile.js`：手势层（长按绽放、合成鼠标事件拦截、HUD 打标、视口变化重算）
+
+### 修改
+
+- `index.html`
+  - `viewport` 增加 `viewport-fit=cover`、`maximum-scale=1`、`user-scalable=no`
+  - 增加 `theme-color`、`apple-mobile-web-app-*`、内联 SVG favicon、`format-detection`
+  - 增加早期内联脚本：探测触屏、写入 `__CT_TOUCH` / `__CT_DPR_CAP` / `__CT_CAM_Y` / `__CT_CAM_Z` / `__CT_HINT` / `__CT_DELETE_HINT`
+  - 引入 `assets/mobile.css` 与 `assets/mobile.js`
+  - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`
+
+### 打包产物 `assets/index-CZPyPNXc.js` 的 4 处补丁
+
+补丁全部是「把写死的常量改成可被 `window.__CT_*` 覆盖」，桌面端不设置这些全局变量时行为不变：
+
+| # | 原代码 | 补丁后 | 作用 |
+| --- | --- | --- | --- |
+| 1 | `children:"拖动旋转 · 滚轮缩放 · 按住鼠标让星光绽放"` | `children:window.__CT_HINT\|\|"…"` | 手机端提示文案换成「单指旋转 · 双指缩放 · 长按绽放」 |
+| 2 | `dpr:[1,2]` | `dpr:[1,window.__CT_DPR_CAP\|\|2]` | 手机渲染像素比上限 1.5，减轻 GPU 压力 |
+| 3 | `children:"支持 JPG / PNG / WEBP，…悬停可删除"` | `children:window.__CT_DELETE_HINT\|\|"…"` | 手机端文案改成「点右上角图标删除」 |
+| 4 | `camera:{position:[0,1.5,22],fov:45}` | `camera:{position:[0,window.__CT_CAM_Y\|\|1.5,window.__CT_CAM_Z\|\|22],fov:45}` | 竖屏按屏幕比例把初始机位拉远/抬高，避免树顶被标题压住、底座出画 |
+
+> 想回退：把表格右侧替换回左侧即可（4 处字符串都是唯一的）。
+
+## 三、手机端布局适配点
+
+- **视口高度**：`h-screen` 在触屏下改用 `100dvh`，避免地址栏收起/展开导致的跳动
+- **安全区**：HUD 容器 padding 叠加 `env(safe-area-inset-*)`，适配刘海/灵动岛/home 指示条
+- **设置面板**：窄屏（≤640px）由右上角浮层改为**底部抽屉**（左右贴边、`max-height:56dvh`、内部滚动），
+  入场动画从「右侧滑入」改为「下方滑入」，避免横向出界
+- **回忆相册**：`w-72` 固定宽改为 `min(100vw - 24px, 18rem)`，320px 机型不再溢出
+- **触控目标**：HUD 内按钮最小 40×40px；颜色选择器 40px 高；滑杆 34px 高
+- **文案与字号**：标题窄屏降到 28px、提示条 10px、倒计时在 ≤380px 机型压缩内边距
+- **横屏**：矮屏（≤520px 高）抽屉改贴底、隐藏底部提示条
+- **长按系统行为**：`user-select:none`、`-webkit-touch-callout:none`、`-webkit-tap-highlight-color:transparent`，
+  并拦截 `contextmenu`，避免长按选中文字/弹出系统菜单
+- **转屏/地址栏变化**：监听 `orientationchange`、`visualViewport.resize`，节流后派发 `resize` 让 three.js 重新测量画布
+
+## 四、验证方式
+
+自动化验收（Edge headless + CDP 真实触摸事件 + 页面内合成 TouchEvent，共 32 项）覆盖：
+
+- 触屏识别、文案替换、`data-ct` 打标、安全区、字号、触控目标尺寸
+- 竖屏相机机位、`dpr` 上限 1.5、无横向溢出（390px / 320px / 横屏 844×390）
+- 长按 → 绽放（画面差异 36%~64%）、松手退出、只触发一次
+- 轻点不绽放、触屏补发的合成鼠标事件被拦截
+- 双指张开画面亮部增大（拉近）、双指收拢亮部变小（拉远）、双指不误触发绽放
+- 设置抽屉贴底不溢出、相册面板不溢出、删除按钮常驻可见 22×22px
+- 桌面端：不启用触屏层、文案不变、机位不变、`dpr` 不压低、滚轮缩放仍然有效、无 JS 报错
+
+手动验证建议（Chrome DevTools）：
+
+1. 打开设备工具栏，选 iPhone 14 Pro 等机型（开启 Touch 模拟）
+2. 双指缩放：DevTools 里按住 `Shift` 拖动可模拟双指捏合
+3. 长按绽放：鼠标按住画面 0.4s 后保持
+4. 横竖屏切换、滚动设置抽屉，确认无横向滚动条
+
+本地预览（ES module 不能用 `file://` 直接打开，需要起个静态服务）：
+
+```bash
+# 在仓库根目录执行任选其一
+python -m http.server 8317
+# 或
+npx serve .
+```
+
+然后浏览器访问 `http://127.0.0.1:8317/`，手机与电脑同一局域网时可直接用手机访问电脑 IP。
+
+> 低端机可追加 `?lite` 参数（应用原有能力）：粒子 6000→1500、雪花 4000→1500、关闭泛光后处理。

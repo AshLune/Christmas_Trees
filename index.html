@@ -2,18 +2,80 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070b18" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="璀璨圣诞树" />
+    <meta name="format-detection" content="telephone=no" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070b18'/%3E%3Cpath d='M32 8l7 15h-4l6 13h-4l6 13H21l6-13h-4l6-13h-4z' fill='%23ffd98a'/%3E%3Crect x='29' y='49' width='6' height='7' rx='2' fill='%23ff5964'/%3E%3C/svg%3E"
+    />
     <title>璀璨圣诞树 · Merry Christmas</title>
     <!-- Tailwind CSS is bundled locally via @tailwindcss/vite; MediaPipe scripts load on-demand -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500;1,700&family=Noto+Serif+SC:wght@400;600;700&family=Cormorant+Garamond:ital@1&display=swap" rel="stylesheet">
+    <script>
+      /* ------------------------------------------------------------------
+       * 触屏环境探测：必须早于 bundle 执行，bundle 会读取这几个全局变量
+       *   __CT_TOUCH        → 是否触屏设备
+       *   __CT_DPR_CAP      → 渲染像素比上限（手机降到 1.5，减少 GPU 压力）
+       *   __CT_HINT         → 底部操作提示文案（空字符串时 bundle 用桌面版文案）
+       *   __CT_DELETE_HINT  → 相册删除提示文案（同上）
+       *   __CT_CAM_Y/Z      → 竖屏初始机位（不设置时 bundle 用桌面机位）
+       * ------------------------------------------------------------------ */
+      (function () {
+        var coarse = window.matchMedia
+          ? window.matchMedia('(pointer: coarse)').matches
+          : false;
+        var touch = coarse || (navigator.maxTouchPoints || 0) > 0;
+        window.__CT_TOUCH = touch;
+        window.__CT_DPR_CAP = touch ? 1.5 : 2;
+        window.__CT_HINT = touch ? '单指旋转 · 双指缩放 · 长按绽放' : '';
+        window.__CT_DELETE_HINT = touch
+          ? '支持 JPG / PNG / WEBP，照片保存在本机浏览器，点右上角图标删除'
+          : '';
+        if (touch) {
+          /*
+           * 竖屏取景：桌面默认机位 (0, 1.5, 22) 是按 16:10 调的，
+           * 搬到 2.16 的竖屏上树会顶到标题、底座出画。
+           * 这里按「越高越远、越高越抬高机位」线性插值：
+           *   aspect 1.6（桌面/平板）→ 保持原机位
+           *   aspect 2.16（主流竖屏手机）→ 拉远到 30、机位抬到 4
+           */
+          var aspect = window.innerHeight / Math.max(1, window.innerWidth);
+          var t = Math.min(1, Math.max(0, (aspect - 1.6) / 0.56));
+          window.__CT_CAM_Z = Math.round(22 * (1 + 0.364 * t) * 100) / 100;
+          window.__CT_CAM_Y = Math.round((1.5 + 2.5 * t) * 100) / 100;
+          document.documentElement.classList.add('ct-touch');
+        }
+      })();
+    </script>
     <style>
+      html,
+      body {
+        height: 100%;
+      }
+      html {
+        overscroll-behavior: none;
+        -webkit-text-size-adjust: 100%;
+      }
       body {
         margin: 0;
         overflow: hidden;
+        overscroll-behavior: none;
         background-color: #070b18;
         font-family: 'Noto Serif SC', 'Playfair Display', serif;
+      }
+      #root {
+        height: 100%;
       }
       canvas {
         touch-action: none;
@@ -36,6 +98,9 @@
     </style>
     <script type="module" crossorigin src="./assets/index-CZPyPNXc.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-BeE7YxDE.css">
+    <!-- 手机端适配层：仅在触屏设备上生效，桌面端不受影响 -->
+    <link rel="stylesheet" href="./assets/mobile.css">
+    <script type="module" src="./assets/mobile.js"></script>
   </head>
   <body>
     <div id="root"></div>
