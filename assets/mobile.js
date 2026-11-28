@@ -42,6 +42,9 @@
     dragging: false,
     suppressed: 0,
     blooms: 0,
+    frameSize: '',
+    frameAt: 0,
+    tappedAt: 0,
   };
 
   /* ------------------------------------------------------------------ *
@@ -398,6 +401,43 @@
   })();
 
   /* ------------------------------------------------------------------ *
+   * 推理帧转换（iOS 关键）
+   *   iOS Safari 把 <video> 直接交给 MediaPipe 上传成 WebGL 纹理会卡住，
+   *   表现为 frames=1 / results=0 且不报错。这里先把视频画进 canvas
+   *   （长边限 480，tflite 输入本来就只有 224，画小一点也更快）再送进引擎。
+   * ------------------------------------------------------------------ */
+  (function installFrameAdapter() {
+    var canvas = null;
+    var ctx = null;
+    window.__CT_FRAME = function (video) {
+      try {
+        if (!video || !video.videoWidth || !video.videoHeight) return video;
+        var vw = video.videoWidth;
+        var vh = video.videoHeight;
+        var scale = Math.min(1, 480 / Math.max(vw, vh));
+        var w = Math.max(2, Math.round(vw * scale));
+        var h = Math.max(2, Math.round(vh * scale));
+        if (!canvas) {
+          canvas = document.createElement('canvas');
+          ctx = canvas.getContext('2d', { alpha: false });
+        }
+        if (!ctx) return video;
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.drawImage(video, 0, 0, w, h);
+        state.frameSize = w + 'x' + h;
+        state.frameAt = Date.now();
+        return canvas;
+      } catch (e) {
+        pushDiagError('frame: ' + ((e && e.message) || e));
+        return video;
+      }
+    };
+  })();
+
+  /* ------------------------------------------------------------------ *
    * 摄像头预热
    *   iOS Safari 的 getUserMedia 需要在用户手势（transient activation）附近调用；
    *   而应用要先把 20MB+ 的 MediaPipe 资源下载完才去取流，那时激活期早已过去，
@@ -441,6 +481,7 @@
       var target = ev.target;
       var btn = target && target.closest ? target.closest('button[title*="手势控制"]') : null;
       if (!btn || replaying) return;
+      state.tappedAt = Date.now();
 
       // 非 HTTPS：直接说明原因，不进入引擎加载流程
       if (!secureContext) {
@@ -483,7 +524,7 @@
   var diagEl = null;
   var diagErrors = [];
   var diagOpen = /[?&]debug=1/.test(location.search);
-  var BUILD_TAG = 'mobile-2026-11-28T14:35Z';
+  var BUILD_TAG = 'mobile-2026-11-28T15:05Z';
 
   function pushDiagError(msg) {
     var s = String(msg == null ? '' : msg).replace(/\s+/g, ' ').slice(0, 180);
@@ -543,6 +584,24 @@
     }
   }
 
+  function mpAssetStat() {
+    var res = [];
+    try {
+      res = performance.getEntriesByType('resource').filter(function (e) {
+        return e.name.indexOf('/mediapipe/') >= 0;
+      });
+    } catch (e) {
+      /* noop */
+    }
+    var done = 0;
+    var bytes = 0;
+    for (var i = 0; i < res.length; i++) {
+      if (res[i].responseEnd > 0) done++;
+      bytes += res[i].transferSize || res[i].encodedBodySize || 0;
+    }
+    return done + '/' + res.length + ' ' + Math.round(bytes / 1024) + 'KB';
+  }
+
   function buildDiagText() {
     var d = window.__gestureDiag || {};
     var camWrap = document.querySelector('[data-ct="camwrap"]');
@@ -550,6 +609,8 @@
     var video = document.querySelector('video');
     var v = video ? video.videoWidth + 'x' + video.videoHeight + ' rs=' + video.readyState + (video.paused ? ' paused' : ' playing') : '(无)';
     var dev = navigator.mediaDevices;
+    var sinceTap = state.tappedAt ? Math.round((Date.now() - state.tappedAt) / 1000) + 's' : '-';
+    var frameAge = state.frameAt ? Math.round((Date.now() - state.frameAt) / 1000) + 's 前' : '未转换';
     var lines = [
       'build=' + BUILD_TAG,
       'UA ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 90),
@@ -559,11 +620,17 @@
       'video=' + v,
       'engine=' + engineText,
       'frames=' + (d.frames || 0) + ' results=' + (d.results || 0) + ' noHand=' + (d.noHand || 0) + ' sendErr=' + (d.sendErrors || 0),
+      'frame=' + (state.frameSize || '(无)') + ' ' + frameAge + ' sinceTap=' + sinceTap,
+      'mpAssets=' + mpAssetStat(),
       'wasm=' + (typeof WebAssembly === 'object' ? 'yes' : 'NO') + ' simd=' + (hasSimd() ? 'yes' : 'NO') +
         ' webgl2=' + (canvasGl() ? 'yes' : 'NO') + ' offscreenGL=' + (offscreenGl() ? 'yes' : 'NO'),
       'mpScript=' + (window.Hands ? 'loaded' : 'not-loaded') +
         ' scripts=' + document.querySelectorAll('script[src*="mediapipe"]').length,
     ];
+    // 首帧迟迟不返回：引擎初始化/推理卡住
+    if ((d.frames || 0) > 0 && (d.results || 0) === 0 && state.tappedAt && Date.now() - state.tappedAt > 20000) {
+      lines.push('! frames>0 但 results=0：首帧推理 20s 未返回（引擎卡住）');
+    }
     if (diagErrors.length) {
       lines.push('--- errors ---');
       for (var i = 0; i < diagErrors.length; i++) lines.push(i + 1 + '. ' + diagErrors[i]);
@@ -613,9 +680,26 @@
       diagEl.remove();
       diagEl = null;
     });
+    // 重试：把“手势控制”关掉再打开，让 Hz 重新挂载、重新初始化引擎
+    var retry = doc.createElement('button');
+    retry.type = 'button';
+    retry.className = 'ct-diag-copy';
+    retry.textContent = '重试';
+    retry.addEventListener('click', function () {
+      var btn = doc.querySelector('button[title*="手势控制"]');
+      if (!btn) return;
+      retry.textContent = '重启中';
+      diagErrors.length = 0;
+      btn.click();
+      setTimeout(function () {
+        btn.click();
+        retry.textContent = '重试';
+      }, 700);
+    });
     var body = doc.createElement('pre');
     body.className = 'ct-diag-body';
     diagText = body;
+    head.appendChild(retry);
     head.appendChild(copy);
     head.appendChild(close);
     diagEl.appendChild(head);
