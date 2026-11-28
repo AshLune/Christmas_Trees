@@ -7,11 +7,11 @@
  *   3. 给关键 HUD 节点打 data-ct 标记，供 mobile.css 精确定位
  *   4. 转屏 / 地址栏收放后让 three.js 重新测量画布
  *   5. 长按不弹系统菜单、不选中文字；iOS 捏合不缩放整个页面
- *   6. iOS 上点击「手势控制」时给出明确的降级提示（不支持摄像头手势）
+ *   6. 手机端（iOS / 安卓）点击「手势控制」时给出明确的降级提示（不支持摄像头手势）
  *
  * 桌面端完全不受影响：非触屏设备在下面第一道判断直接 return。
- * 摄像头手势识别在 iOS 上不可用（MediaPipe 的 wasm 初始化在 iOS Safari 卡死），
- * 因此手机端不加载手势引擎，只保留触摸操作。
+ * 摄像头手势识别在手机端不可用（iOS 上 MediaPipe 的 wasm 初始化会卡死），
+ * 因此手机端不加载手势引擎，只保留触摸操作，并在点击时给出降级提示。
  * ========================================================================== */
 (function () {
   'use strict';
@@ -316,9 +316,11 @@
     }, ms || 4200);
   }
 
-  /* iOS 上 MediaPipe 的 wasm 初始化无法完成，摄像头手势不可用：
-     点「手势控制」时直接给出降级提示，不加载 20MB+ 的手势引擎。 */
-  function iosFallback(ev) {
+  /* 手机端（iOS 与安卓）摄像头手势不可用：
+     点「手势控制」时直接给出降级提示，不加载 20MB+ 的手势引擎。
+     注：桌面端不进入本文件（非触屏设备在开头直接 return），
+         所以桌面端的摄像头手势识别不受影响。 */
+  function gestureFallback(ev) {
     var target = ev.target;
     var btn = target && target.closest ? target.closest('button[title*="手势控制"]') : null;
     if (!btn) return;
@@ -328,9 +330,7 @@
     toast('当前设备不支持摄像头手势，请使用触摸操作', 4500);
   }
 
-  if (isIos) {
-    doc.addEventListener('click', iosFallback, true);
-  }
+  doc.addEventListener('click', gestureFallback, true);
 
   /* ------------------------------------------------------------------ *
    * 7. 启动
