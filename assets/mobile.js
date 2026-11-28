@@ -46,6 +46,8 @@
     frameAt: 0,
     tappedAt: 0,
     selfTest: '',
+    wasmFetch: '',
+    wasmCompile: '',
   };
 
   /* ------------------------------------------------------------------ *
@@ -572,11 +574,36 @@
     });
   })();
 
+  /* ------------------------------------------------------------------ *
+   * 关掉 WebAssembly.instantiateStreaming
+   *   真机实测：iOS Safari 上 MediaPipe 的 instantiateStreaming(stream) 会一直
+   *   pending（15s+），wasm 请求甚至没出现在资源时间线里。
+   *   关掉它，Emscripten 会退回 fetch → arrayBuffer → instantiate 的普通路径。
+   *   ?stream=1 可强制保留流式编译（仅调试用）。
+   * ------------------------------------------------------------------ */
+  var keepStreaming = /[?&]stream=1/.test(location.search);
+  var uaIsIos = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  if (!keepStreaming && (uaIsIos || touchCapable)) {
+    try {
+      delete WebAssembly.instantiateStreaming;
+    } catch (e) {
+      /* noop */
+    }
+    if (typeof WebAssembly.instantiateStreaming === 'function') {
+      try {
+        WebAssembly.instantiateStreaming = undefined;
+      } catch (e2) {
+        /* noop */
+      }
+    }
+  }
+
   var diagEl = null;
   var diagErrors = [];
   var diagOpen = /[?&]debug=1/.test(location.search);
   var forceNoSimd = /[?&]nosimd=1/.test(location.search);
-  var BUILD_TAG = 'mobile-2026-11-28T15:55Z';
+  var BUILD_TAG = 'mobile-2026-11-28T16:15Z';
 
   // ?nosimd=1：让 MediaPipe 走非 SIMD 的 wasm 构建（排查 iOS 上 SIMD 构建卡死）
   if (forceNoSimd && window.WebAssembly && typeof WebAssembly.validate === 'function') {
@@ -744,6 +771,7 @@
       'mpAssets=' + mpAssetStat().text,
       'mpPending=' + (mpAssetStat().pending.join(',') || '-'),
       'selfTest=' + (state.selfTest || '未运行'),
+      'wasmFetch=' + (state.wasmFetch || '-') + ' wasmCompile=' + (state.wasmCompile || '-'),
       'wasm=' + (typeof WebAssembly === 'object' ? 'yes' : 'NO') + ' simd=' + (features().simd ? 'yes' : 'NO') +
         ' webgl2=' + (features().webgl2 ? 'yes' : 'NO') + ' offscreenGL=' + (features().offscreenGl ? 'yes' : 'NO'),
       'mpScript=' + (window.Hands ? 'loaded' : 'not-loaded') +
@@ -770,8 +798,20 @@
     if (diagText) diagText.textContent = buildDiagText();
   }
 
-  /* 引擎自检：不依赖摄像头，用一张合成 canvas 直接跑一次推理。
-     用来区分“引擎本身卡死”和“视频管线卡死”。 */
+  /* 引擎自检：不依赖摄像头，先单独验证 wasm 的下载与编译，再用合成 canvas 跑一次推理。
+     用来区分「网络/下载」「wasm 编译」「引擎图初始化」「视频管线」四类问题。 */
+  function findWasmUrl() {
+    try {
+      var res = performance.getEntriesByType('resource');
+      for (var i = 0; i < res.length; i++) {
+        if (res[i].name.indexOf('_wasm_bin.wasm') >= 0) return res[i].name;
+      }
+    } catch (e) {
+      /* noop */
+    }
+    return 'mediapipe/hands/hands_solution_' + (features().simd ? 'simd_' : '') + 'wasm_bin.wasm';
+  }
+
   function runEngineSelfTest() {
     if (!window.Hands) {
       state.selfTest = 'skip: Hands 未加载（先点右上角摄像头按钮）';
@@ -779,7 +819,10 @@
       return;
     }
     state.selfTest = '运行中…';
+    state.wasmFetch = '测试中…';
+    state.wasmCompile = '';
     renderDiag();
+
     var t0 = Date.now();
     var settled = false;
     var timer = 0;
@@ -791,32 +834,61 @@
       renderDiag();
     };
     timer = setTimeout(function () {
+      if (!state.wasmFetch || state.wasmFetch.indexOf('ok') !== 0) {
+        state.wasmFetch = 'timeout 25s';
+      }
       finish('timeout 25s（引擎卡死）');
     }, 25000);
-    try {
-      var h = new window.Hands({
-        locateFile: function (f) {
-          return 'mediapipe/hands/' + f;
-        },
-      });
-      h.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
-      h.onResults(function () {
-        finish('ok ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
-      });
-      var c = doc.createElement('canvas');
-      c.width = 320;
-      c.height = 240;
-      var ctx = c.getContext('2d');
-      ctx.fillStyle = '#223';
-      ctx.fillRect(0, 0, 320, 240);
-      ctx.fillStyle = '#e9c46a';
-      ctx.fillRect(100, 60, 120, 140);
-      h.send({ image: c }).catch(function (e) {
-        finish('err ' + ((e && e.message) || e));
-      });
-    } catch (e) {
-      finish('throw ' + ((e && e.message) || e));
-    }
+
+    var engineSend = function () {
+      try {
+        var h = new window.Hands({
+          locateFile: function (f) {
+            return 'mediapipe/hands/' + f;
+          },
+        });
+        h.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        h.onResults(function () {
+          finish('ok ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
+        });
+        var c = doc.createElement('canvas');
+        c.width = 320;
+        c.height = 240;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#223';
+        ctx.fillRect(0, 0, 320, 240);
+        ctx.fillStyle = '#e9c46a';
+        ctx.fillRect(100, 60, 120, 140);
+        h.send({ image: c }).catch(function (e) {
+          finish('err ' + ((e && e.message) || e));
+        });
+      } catch (e) {
+        finish('throw ' + ((e && e.message) || e));
+      }
+    };
+
+    // 1) 单独下载 + 编译 wasm（不经过 MediaPipe 内部流程）
+    var url = findWasmUrl();
+    var tFetch = Date.now();
+    fetch(url)
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      })
+      .then(function (buf) {
+        state.wasmFetch = 'ok ' + (buf.byteLength / 1048576).toFixed(1) + 'MB ' + (Date.now() - tFetch) + 'ms';
+        renderDiag();
+        var tCompile = Date.now();
+        return WebAssembly.compile(buf).then(function () {
+          state.wasmCompile = 'ok ' + (Date.now() - tCompile) + 'ms';
+          renderDiag();
+        });
+      })
+      .catch(function (e) {
+        state.wasmFetch = 'err ' + ((e && e.message) || e);
+        renderDiag();
+      })
+      .then(engineSend);
   }
 
   function openDiag() {
@@ -949,7 +1021,8 @@
     if (autoFallbackTried || forceNoSimd) return;
     var d = window.__gestureDiag;
     if (!d || !d.frames || d.results) return;
-    if (!state.tappedAt || Date.now() - state.tappedAt < 18000) return;
+    // 引擎要下载+编译 6MB wasm，首次初始化 15s 左右是正常的，卡死判定放宽到 30s
+    if (!state.tappedAt || Date.now() - state.tappedAt < 30000) return;
     autoFallbackTried = true;
     try {
       sessionStorage.setItem('ct_nosimd_tried', '1');
