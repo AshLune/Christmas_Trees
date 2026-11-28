@@ -522,11 +522,61 @@
    *    - 访问 ?debug=1 强制显示
    *    - 检测到“加载失败 / 摄像头不可用”时自动显示
    * ------------------------------------------------------------------ */
+
+  /* wasm 调用探针：把每一次 compile/instantiate 的尺寸、耗时、结果都记下来，
+     iOS 上如果卡在 wasm 阶段，这行会直接指出是哪一个调用、多大的模块。 */
+  var wasmLog = [];
+  (function instrumentWasm() {
+    if (!window.WebAssembly) return;
+    ['instantiate', 'instantiateStreaming', 'compile', 'compileStreaming'].forEach(function (op) {
+      var orig = WebAssembly[op];
+      if (typeof orig !== 'function') return;
+      WebAssembly[op] = function () {
+        var size = -1;
+        try {
+          var first = arguments[0];
+          if (first instanceof Uint8Array) size = first.length;
+          else if (first instanceof ArrayBuffer) size = first.byteLength;
+          else if (first && typeof first.arrayBuffer === 'function') size = -2; // Response
+        } catch (e) {
+          /* noop */
+        }
+        var rec = { op: op, size: size, t0: Date.now(), done: false, ok: false, err: '' };
+        wasmLog.push(rec);
+        if (wasmLog.length > 6) wasmLog.shift();
+        var result;
+        try {
+          result = orig.apply(WebAssembly, arguments);
+        } catch (e) {
+          rec.done = true;
+          rec.err = String((e && e.message) || e).slice(0, 60);
+          throw e;
+        }
+        if (result && typeof result.then === 'function') {
+          result.then(
+            function () {
+              rec.done = true;
+              rec.ok = true;
+            },
+            function (e) {
+              rec.done = true;
+              rec.err = String((e && e.message) || e).slice(0, 60);
+            }
+          );
+        } else {
+          rec.done = true;
+          rec.ok = true;
+        }
+        return result;
+      };
+    });
+  })();
+
   var diagEl = null;
   var diagErrors = [];
   var diagOpen = /[?&]debug=1/.test(location.search);
   var forceNoSimd = /[?&]nosimd=1/.test(location.search);
-  var BUILD_TAG = 'mobile-2026-11-28T15:35Z';
+  var BUILD_TAG = 'mobile-2026-11-28T15:55Z';
 
   // ?nosimd=1：让 MediaPipe 走非 SIMD 的 wasm 构建（排查 iOS 上 SIMD 构建卡死）
   if (forceNoSimd && window.WebAssembly && typeof WebAssembly.validate === 'function') {
@@ -544,8 +594,9 @@
         }
         return origWasmValidate.apply(WebAssembly, arguments);
       };
-      // MediaPipe 实际是用 WebAssembly.instantiate(一个极小的探测模块) 来判断 SIMD 的，
-      // 这里把「小模块里出现 0xFD（SIMD 指令前缀）」的探测直接拒掉，逼它走非 SIMD 构建。
+      // MediaPipe 实际是用 WebAssembly.instantiate(一个极小的探测模块) 来判断 SIMD 的。
+      // 这里把所有「小模块」的实例化直接拒掉（真正的大 wasm 不受影响），
+      // 让 SIMD 探测失败 → 走非 SIMD 构建；顺便绕过探测模块本身卡死的情况。
       var origWasmInstantiate = WebAssembly.instantiate;
       if (typeof origWasmInstantiate === 'function') {
         WebAssembly.instantiate = function (buf, imports) {
@@ -553,10 +604,8 @@
             var bytes = null;
             if (buf instanceof Uint8Array) bytes = buf;
             else if (buf instanceof ArrayBuffer) bytes = new Uint8Array(buf);
-            if (bytes && bytes.length <= 1024) {
-              for (var ii = 0; ii < bytes.length; ii++) {
-                if (bytes[ii] === 0xfd) return Promise.reject(new Error('simd blocked by __CT'));
-              }
+            if (bytes && bytes.length <= 2048) {
+              return Promise.reject(new Error('small wasm blocked by __CT (nosimd)'));
             }
           } catch (e) {
             /* noop */
@@ -627,8 +676,27 @@
     }
   }
 
-  function mpAssetStat() {
-    var res = [];
+  function wasmOpsText() {
+    if (!wasmLog.length) return '-';
+    return wasmLog
+      .map(function (r) {
+        var size = r.size >= 0 ? r.size + 'B' : 'stream';
+        var state = r.done ? (r.ok ? 'ok' : 'err:' + r.err) : 'pending ' + Math.round((Date.now() - r.t0) / 1000) + 's';
+        return r.op + '(' + size + ',' + state + ')';
+      })
+      .join(' ');
+  }
+
+  // 底层能力探测只做一次：每次探测都会新建 WebGL 上下文，反复做可能影响 MediaPipe 自己的上下文
+  var featureCache = null;
+  function features() {
+    if (!featureCache) {
+      featureCache = { simd: hasSimd(), webgl2: canvasGl(), offscreenGl: offscreenGl() };
+    }
+    return featureCache;
+  }
+
+  function mpAssetStat() {    var res = [];
     try {
       res = performance.getEntriesByType('resource').filter(function (e) {
         return e.name.indexOf('/mediapipe/') >= 0;
@@ -676,11 +744,13 @@
       'mpAssets=' + mpAssetStat().text,
       'mpPending=' + (mpAssetStat().pending.join(',') || '-'),
       'selfTest=' + (state.selfTest || '未运行'),
-      'wasm=' + (typeof WebAssembly === 'object' ? 'yes' : 'NO') + ' simd=' + (hasSimd() ? 'yes' : 'NO') +
-        ' webgl2=' + (canvasGl() ? 'yes' : 'NO') + ' offscreenGL=' + (offscreenGl() ? 'yes' : 'NO'),
+      'wasm=' + (typeof WebAssembly === 'object' ? 'yes' : 'NO') + ' simd=' + (features().simd ? 'yes' : 'NO') +
+        ' webgl2=' + (features().webgl2 ? 'yes' : 'NO') + ' offscreenGL=' + (features().offscreenGl ? 'yes' : 'NO'),
       'mpScript=' + (window.Hands ? 'loaded' : 'not-loaded') +
         ' scripts=' + document.querySelectorAll('script[src*="mediapipe"]').length,
       'nosimd=' + (forceNoSimd ? 'yes' : 'no'),
+      'wasmOps=' + wasmOpsText(),
+      'instStreaming=' + (window.WebAssembly && typeof WebAssembly.instantiateStreaming === 'function' ? 'yes' : 'no'),
     ];
     // 首帧迟迟不返回：引擎初始化/推理卡住
     if ((d.frames || 0) > 0 && (d.results || 0) === 0 && state.tappedAt && Date.now() - state.tappedAt > 20000) {
@@ -867,6 +937,31 @@
     }
   }, 1500);
   setInterval(renderDiag, 1200);
+
+  // 自动兼容回退：SIMD 构建卡住 18s 且没有任何结果 → 自动切非 SIMD 再试一次（每个会话只切一次）
+  var autoFallbackTried = false;
+  try {
+    autoFallbackTried = sessionStorage.getItem('ct_nosimd_tried') === '1';
+  } catch (e) {
+    /* noop */
+  }
+  setInterval(function () {
+    if (autoFallbackTried || forceNoSimd) return;
+    var d = window.__gestureDiag;
+    if (!d || !d.frames || d.results) return;
+    if (!state.tappedAt || Date.now() - state.tappedAt < 18000) return;
+    autoFallbackTried = true;
+    try {
+      sessionStorage.setItem('ct_nosimd_tried', '1');
+    } catch (e) {
+      /* noop */
+    }
+    toast('手势引擎卡住了，正在切换到兼容模式…', 3500);
+    setTimeout(function () {
+      var q = '?nosimd=1' + (/[?&]debug=1/.test(location.search) ? '&debug=1' : '');
+      location.replace(location.pathname + q);
+    }, 1500);
+  }, 2000);
 
   /* ------------------------------------------------------------------ *
    * 8. 启动
