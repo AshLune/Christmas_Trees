@@ -303,23 +303,27 @@
 }
 
 /* ---------- 13. 手势识别诊断面板（?debug=1 或加载失败时自动出现） ---------- */
+/* 居中显示：顶部右上角是“手势控制/设置”入口，面板放中间就不会挡住摄像头图标 */
 .ct-diag {
   position: fixed;
   z-index: 80;
-  left: calc(env(safe-area-inset-left, 0px) + 8px);
-  right: calc(env(safe-area-inset-right, 0px) + 8px);
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
-  max-height: 52dvh;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92vw, 420px);
+  max-height: 58dvh;
   overflow: auto;
   padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(4, 8, 20, 0.92);
+  background: rgba(4, 8, 20, 0.94);
   border: 1px solid rgba(120, 200, 255, 0.35);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.7);
   color: #cfe9ff;
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .ct-diag-head {
