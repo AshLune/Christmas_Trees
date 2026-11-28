@@ -416,7 +416,189 @@
   );
 
   /* ------------------------------------------------------------------ *
-   * 7. 启动
+   * 7. 诊断面板：iOS 没有控制台，把关键状态直接显示到屏幕上
+   *    - 访问 ?debug=1 强制显示
+   *    - 检测到“加载失败 / 摄像头不可用”时自动显示
+   * ------------------------------------------------------------------ */
+  var diagEl = null;
+  var diagErrors = [];
+  var diagOpen = /[?&]debug=1/.test(location.search);
+  var BUILD_TAG = 'mobile-2026-11-28T14:35Z';
+
+  function pushDiagError(msg) {
+    var s = String(msg == null ? '' : msg).replace(/\s+/g, ' ').slice(0, 180);
+    if (!s) return;
+    for (var i = 0; i < diagErrors.length; i++) if (diagErrors[i] === s) return;
+    diagErrors.unshift(s);
+    if (diagErrors.length > 5) diagErrors.pop();
+    if (diagEl) renderDiag();
+  }
+
+  window.addEventListener('error', function (ev) {
+    pushDiagError((ev && ev.message) || 'script error');
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    pushDiagError(r && (r.name + ': ' + r.message) ? r.name + ': ' + r.message : String(r));
+  });
+  var nativeConsoleError = console.error;
+  console.error = function () {
+    try {
+      pushDiagError(
+        Array.prototype.map
+          .call(arguments, function (a) {
+            return a && a.message ? a.name + ': ' + a.message : String(a);
+          })
+          .join(' ')
+      );
+    } catch (e) {
+      /* noop */
+    }
+    return nativeConsoleError.apply(console, arguments);
+  };
+
+  function hasSimd() {
+    try {
+      return WebAssembly.validate(
+        new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function offscreenGl() {
+    try {
+      return !!(window.OffscreenCanvas && new OffscreenCanvas(1, 1).getContext('webgl2'));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function canvasGl() {
+    try {
+      return !!(document.createElement('canvas').getContext('webgl2'));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function buildDiagText() {
+    var d = window.__gestureDiag || {};
+    var camWrap = document.querySelector('[data-ct="camwrap"]');
+    var engineText = camWrap ? (camWrap.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '(未开启)';
+    var video = document.querySelector('video');
+    var v = video ? video.videoWidth + 'x' + video.videoHeight + ' rs=' + video.readyState + (video.paused ? ' paused' : ' playing') : '(无)';
+    var dev = navigator.mediaDevices;
+    var lines = [
+      'build=' + BUILD_TAG,
+      'UA ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 90),
+      'platform=' + navigator.platform + ' secure=' + (window.isSecureContext ? 'yes' : 'NO') + ' dpr=' + window.devicePixelRatio,
+      'viewport=' + window.innerWidth + 'x' + window.innerHeight + ' screen=' + screen.width + 'x' + screen.height,
+      'cameraApi=' + (dev && dev.getUserMedia ? (dev.__ctPatched ? 'ok(patched)' : 'ok') : 'MISSING'),
+      'video=' + v,
+      'engine=' + engineText,
+      'frames=' + (d.frames || 0) + ' results=' + (d.results || 0) + ' noHand=' + (d.noHand || 0) + ' sendErr=' + (d.sendErrors || 0),
+      'wasm=' + (typeof WebAssembly === 'object' ? 'yes' : 'NO') + ' simd=' + (hasSimd() ? 'yes' : 'NO') +
+        ' webgl2=' + (canvasGl() ? 'yes' : 'NO') + ' offscreenGL=' + (offscreenGl() ? 'yes' : 'NO'),
+      'mpScript=' + (window.Hands ? 'loaded' : 'not-loaded') +
+        ' scripts=' + document.querySelectorAll('script[src*="mediapipe"]').length,
+    ];
+    if (diagErrors.length) {
+      lines.push('--- errors ---');
+      for (var i = 0; i < diagErrors.length; i++) lines.push(i + 1 + '. ' + diagErrors[i]);
+    }
+    return lines.join('\n');
+  }
+
+  var diagText = null;
+
+  function renderDiag() {
+    if (!diagEl) return;
+    if (diagText) diagText.textContent = buildDiagText();
+  }
+
+  function openDiag() {
+    if (diagEl || !doc.body) return;
+    diagEl = doc.createElement('div');
+    diagEl.className = 'ct-diag';
+    var head = doc.createElement('div');
+    head.className = 'ct-diag-head';
+    head.textContent = '手势识别诊断';
+    var copy = doc.createElement('button');
+    copy.type = 'button';
+    copy.className = 'ct-diag-copy';
+    copy.textContent = '复制';
+    copy.addEventListener('click', function () {
+      var text = buildDiagText();
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text);
+          copy.textContent = '已复制';
+        } else {
+          copy.textContent = '请长按文字复制';
+        }
+      } catch (e) {
+        copy.textContent = '请长按文字复制';
+      }
+      setTimeout(function () {
+        copy.textContent = '复制';
+      }, 2000);
+    });
+    var close = doc.createElement('button');
+    close.type = 'button';
+    close.className = 'ct-diag-copy';
+    close.textContent = '关闭';
+    close.addEventListener('click', function () {
+      diagEl.remove();
+      diagEl = null;
+    });
+    var body = doc.createElement('pre');
+    body.className = 'ct-diag-body';
+    diagText = body;
+    head.appendChild(copy);
+    head.appendChild(close);
+    diagEl.appendChild(head);
+    diagEl.appendChild(body);
+    doc.body.appendChild(diagEl);
+    renderDiag();
+  }
+
+  if (diagOpen) openDiag();
+
+  // 引擎加载失败 / 摄像头不可用时自动弹出诊断，省得用户不知道去哪看
+  var failWatched = false;
+  var autoExpanded = false;
+  setInterval(function () {
+    // iOS 对尺寸为 0 的 video 常常不解码：预览窗默认是收起的(w-0 h-0)，
+    // 这里在手机上自动展开一次，让 <video> 有真实尺寸，也方便用户对准手
+    if (!autoExpanded) {
+      var wrap = document.querySelector('[data-ct="camwrap"]');
+      var toggle = wrap ? wrap.querySelector('button') : null;
+      if (toggle && /手势画面/.test(toggle.textContent || '')) {
+        autoExpanded = true;
+        toggle.click();
+      }
+    }
+    // 兜底：被系统打断的 video 重新拉起（muted 视频允许自动播放）
+    var v = document.querySelector('video');
+    if (v && v.paused && v.srcObject) {
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    if (failWatched) return;
+    var camWrap = document.querySelector('[data-ct="camwrap"]');
+    var txt = camWrap ? camWrap.innerText || '' : '';
+    if (/加载失败|摄像头不可用/.test(txt)) {
+      failWatched = true;
+      openDiag();
+      toast('手势识别没跑起来，已打开诊断面板，可截图或复制发给开发者', 7000);
+    }
+  }, 1500);
+  setInterval(renderDiag, 1200);
+
+  /* ------------------------------------------------------------------ *
+   * 8. 启动
    * ------------------------------------------------------------------ */
   var observer = new MutationObserver(scheduleScan);
   observer.observe(root, { childList: true, subtree: true });

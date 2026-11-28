@@ -49,6 +49,20 @@
 
 桌面端不受影响：`assets/mobile.js` 在非触屏设备上直接 `return`，摄像头约束与预览布局都不改动。
 
+### 手机上出问题怎么查
+
+访问 `https://<站点>/?debug=1`，再点顶栏摄像头按钮，屏幕顶部会显示诊断面板（引擎加载失败/摄像头不可用时也会自动弹出）。面板里能直接看到：
+
+- `cameraApi`：摄像头 API 是否可用、是否被适配层接管
+- `video=640x480 rs=4 playing`：视频流是否真的出帧（`w=0` 表示没拿到流）
+- `engine=手势识别中 / 摄像头不可用`：应用侧的引擎状态
+- `frames / results / noHand`：推理帧数、出结果数、没检测到手的手帧数
+- `wasm / simd / webgl2 / offscreenGL`：底层能力
+- `mpScript`：MediaPipe 脚本是否加载
+- `errors`：捕获到的报错（脚本加载、getUserMedia、MediaPipe 初始化等）
+
+面板带「复制」按钮，可以把文本贴给开发者。`noHand` 接近 `frames` 说明引擎在跑但没识别到手（光照、距离、手不在画面里）；`frames=0` 则是摄像头或引擎没起来。
+
 > 手机上要用这个功能，页面必须是 **https**（GitHub Pages、任意 HTTPS 静态托管，或本机 `localhost`）。
 > 局域网 `http://192.168.x.x` 下浏览器不会给摄像头权限，这是浏览器的安全策略，不是页面 bug。
 
