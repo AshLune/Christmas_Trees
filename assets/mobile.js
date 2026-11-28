@@ -45,6 +45,7 @@
     frameSize: '',
     frameAt: 0,
     tappedAt: 0,
+    selfTest: '',
   };
 
   /* ------------------------------------------------------------------ *
@@ -524,7 +525,49 @@
   var diagEl = null;
   var diagErrors = [];
   var diagOpen = /[?&]debug=1/.test(location.search);
-  var BUILD_TAG = 'mobile-2026-11-28T15:05Z';
+  var forceNoSimd = /[?&]nosimd=1/.test(location.search);
+  var BUILD_TAG = 'mobile-2026-11-28T15:35Z';
+
+  // ?nosimd=1：让 MediaPipe 走非 SIMD 的 wasm 构建（排查 iOS 上 SIMD 构建卡死）
+  if (forceNoSimd && window.WebAssembly && typeof WebAssembly.validate === 'function') {
+    try {
+      var origWasmValidate = WebAssembly.validate;
+      WebAssembly.validate = function (bytes) {
+        try {
+          if (bytes && bytes.length <= 64) {
+            for (var bi = 0; bi < bytes.length; bi++) {
+              if (bytes[bi] === 0xfd) return false; // 含 SIMD 指令前缀 → 判定不支持
+            }
+          }
+        } catch (e) {
+          /* noop */
+        }
+        return origWasmValidate.apply(WebAssembly, arguments);
+      };
+      // MediaPipe 实际是用 WebAssembly.instantiate(一个极小的探测模块) 来判断 SIMD 的，
+      // 这里把「小模块里出现 0xFD（SIMD 指令前缀）」的探测直接拒掉，逼它走非 SIMD 构建。
+      var origWasmInstantiate = WebAssembly.instantiate;
+      if (typeof origWasmInstantiate === 'function') {
+        WebAssembly.instantiate = function (buf, imports) {
+          try {
+            var bytes = null;
+            if (buf instanceof Uint8Array) bytes = buf;
+            else if (buf instanceof ArrayBuffer) bytes = new Uint8Array(buf);
+            if (bytes && bytes.length <= 1024) {
+              for (var ii = 0; ii < bytes.length; ii++) {
+                if (bytes[ii] === 0xfd) return Promise.reject(new Error('simd blocked by __CT'));
+              }
+            }
+          } catch (e) {
+            /* noop */
+          }
+          return origWasmInstantiate.apply(WebAssembly, arguments);
+        };
+      }
+    } catch (e) {
+      /* noop */
+    }
+  }
 
   function pushDiagError(msg) {
     var s = String(msg == null ? '' : msg).replace(/\s+/g, ' ').slice(0, 180);
@@ -595,11 +638,20 @@
     }
     var done = 0;
     var bytes = 0;
+    var pending = [];
+    var flavor = '';
     for (var i = 0; i < res.length; i++) {
       if (res[i].responseEnd > 0) done++;
+      else pending.push(res[i].name.split('/').pop());
       bytes += res[i].transferSize || res[i].encodedBodySize || 0;
+      if (res[i].name.indexOf('_wasm_bin') >= 0) {
+        flavor = res[i].name.indexOf('simd') >= 0 ? 'simd' : 'plain';
+      }
     }
-    return done + '/' + res.length + ' ' + Math.round(bytes / 1024) + 'KB';
+    return {
+      text: done + '/' + res.length + ' ' + Math.round(bytes / 1024) + 'KB' + (flavor ? ' wasm=' + flavor : ''),
+      pending: pending,
+    };
   }
 
   function buildDiagText() {
@@ -621,11 +673,14 @@
       'engine=' + engineText,
       'frames=' + (d.frames || 0) + ' results=' + (d.results || 0) + ' noHand=' + (d.noHand || 0) + ' sendErr=' + (d.sendErrors || 0),
       'frame=' + (state.frameSize || '(无)') + ' ' + frameAge + ' sinceTap=' + sinceTap,
-      'mpAssets=' + mpAssetStat(),
+      'mpAssets=' + mpAssetStat().text,
+      'mpPending=' + (mpAssetStat().pending.join(',') || '-'),
+      'selfTest=' + (state.selfTest || '未运行'),
       'wasm=' + (typeof WebAssembly === 'object' ? 'yes' : 'NO') + ' simd=' + (hasSimd() ? 'yes' : 'NO') +
         ' webgl2=' + (canvasGl() ? 'yes' : 'NO') + ' offscreenGL=' + (offscreenGl() ? 'yes' : 'NO'),
       'mpScript=' + (window.Hands ? 'loaded' : 'not-loaded') +
         ' scripts=' + document.querySelectorAll('script[src*="mediapipe"]').length,
+      'nosimd=' + (forceNoSimd ? 'yes' : 'no'),
     ];
     // 首帧迟迟不返回：引擎初始化/推理卡住
     if ((d.frames || 0) > 0 && (d.results || 0) === 0 && state.tappedAt && Date.now() - state.tappedAt > 20000) {
@@ -645,13 +700,64 @@
     if (diagText) diagText.textContent = buildDiagText();
   }
 
+  /* 引擎自检：不依赖摄像头，用一张合成 canvas 直接跑一次推理。
+     用来区分“引擎本身卡死”和“视频管线卡死”。 */
+  function runEngineSelfTest() {
+    if (!window.Hands) {
+      state.selfTest = 'skip: Hands 未加载（先点右上角摄像头按钮）';
+      renderDiag();
+      return;
+    }
+    state.selfTest = '运行中…';
+    renderDiag();
+    var t0 = Date.now();
+    var settled = false;
+    var timer = 0;
+    var finish = function (text) {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      state.selfTest = text;
+      renderDiag();
+    };
+    timer = setTimeout(function () {
+      finish('timeout 25s（引擎卡死）');
+    }, 25000);
+    try {
+      var h = new window.Hands({
+        locateFile: function (f) {
+          return 'mediapipe/hands/' + f;
+        },
+      });
+      h.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+      h.onResults(function () {
+        finish('ok ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
+      });
+      var c = doc.createElement('canvas');
+      c.width = 320;
+      c.height = 240;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#223';
+      ctx.fillRect(0, 0, 320, 240);
+      ctx.fillStyle = '#e9c46a';
+      ctx.fillRect(100, 60, 120, 140);
+      h.send({ image: c }).catch(function (e) {
+        finish('err ' + ((e && e.message) || e));
+      });
+    } catch (e) {
+      finish('throw ' + ((e && e.message) || e));
+    }
+  }
+
   function openDiag() {
     if (diagEl || !doc.body) return;
     diagEl = doc.createElement('div');
     diagEl.className = 'ct-diag';
     var head = doc.createElement('div');
     head.className = 'ct-diag-head';
-    head.textContent = '手势识别诊断';
+    var title = doc.createElement('span');
+    title.textContent = '手势识别诊断';
+    head.appendChild(title);
     var copy = doc.createElement('button');
     copy.type = 'button';
     copy.className = 'ct-diag-copy';
@@ -699,10 +805,31 @@
     var body = doc.createElement('pre');
     body.className = 'ct-diag-body';
     diagText = body;
-    head.appendChild(retry);
-    head.appendChild(copy);
+
+    var selfTest = doc.createElement('button');
+    selfTest.type = 'button';
+    selfTest.className = 'ct-diag-copy';
+    selfTest.textContent = '引擎自检';
+    selfTest.addEventListener('click', runEngineSelfTest);
+
+    var nosimd = doc.createElement('button');
+    nosimd.type = 'button';
+    nosimd.className = 'ct-diag-copy';
+    nosimd.textContent = forceNoSimd ? '已用非SIMD' : '改用非SIMD';
+    nosimd.addEventListener('click', function () {
+      location.href = location.pathname + '?debug=1' + (forceNoSimd ? '' : '&nosimd=1');
+    });
+
+    var tools = doc.createElement('div');
+    tools.className = 'ct-diag-tools';
+    tools.appendChild(retry);
+    tools.appendChild(selfTest);
+    tools.appendChild(nosimd);
+    tools.appendChild(copy);
     head.appendChild(close);
+
     diagEl.appendChild(head);
+    diagEl.appendChild(tools);
     diagEl.appendChild(body);
     doc.body.appendChild(diagEl);
     renderDiag();

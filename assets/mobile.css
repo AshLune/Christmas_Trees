@@ -330,10 +330,21 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-size: 12px;
   font-weight: 700;
   color: #8fd4ff;
+}
+
+.ct-diag-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ct-diag-tools .ct-diag-copy {
+  margin-left: 0;
 }
 
 .ct-diag-copy {
