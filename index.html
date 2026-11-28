@@ -42,8 +42,6 @@
         window.__CT_DELETE_HINT = touch
           ? '支持 JPG / PNG / WEBP，照片保存在本机浏览器，点右上角图标删除'
           : '';
-        // iOS 首次授权摄像头时权限弹窗可能停留十几秒，等待上限从 10s 放宽到 30s
-        window.__CT_CAM_TRIES = touch ? 60 : 20;
         if (touch) {
           /*
            * 竖屏取景：桌面默认机位 (0, 1.5, 22) 是按 16:10 调的，

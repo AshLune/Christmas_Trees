@@ -1,9 +1,11 @@
 /* ============================================================================
-   手机端适配层
+   手机端触摸适配层（样式）
    ----------------------------------------------------------------------------
    触发条件：index.html 在触屏设备上给 <html> 加 .ct-touch（见文件内联脚本）。
    设计原则：桌面端零影响——所有规则都带 .ct-touch 或 max-width 媒体查询，
-             没有滚轮相关的任何改动（桌面端仍由 OrbitControls 处理滚轮缩放）。
+             没有滚轮相关的改动（桌面端仍由 OrbitControls 处理滚轮缩放）。
+   注意：手机端不加载摄像头手势引擎（iOS 上 MediaPipe 无法初始化），
+         相关降级提示见 mobile.js 的 toast。
    ========================================================================== */
 
 /* ---------- 1. 视口高度：优先 dvh，避免手机地址栏收起/展开时的高度跳动 ---------- */
@@ -70,7 +72,6 @@
 }
 
 /* ---------- 5. 设置面板：窄屏由右上角浮层改为底部抽屉 ---------- */
-/* 桌面端的“从右侧滑入”在手机上会让抽屉横向出界，触屏统一改成从下往上 */
 .ct-touch [data-ct='panel'] {
   animation-name: ct-sheet-in;
   animation-duration: 0.3s;
@@ -114,6 +115,17 @@
   }
 }
 
+/* ---------- 6. 回忆相册：固定 w-72(288px) 在 320px 宽机型上会溢出 ---------- */
+@media (max-width: 640px) {
+  .ct-touch [data-ct='album'] {
+    width: min(calc(100vw - 24px), 18rem);
+    max-height: 46dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 /* ---------- 6b. 相册缩略图的“删除”依赖 hover，手机上永远点不到 ---------- */
 /* 改成右上角常驻的小圆形删除按钮（同时解除 HUD 按钮 40px 的最小尺寸约束） */
 .ct-touch [data-ct='album'] button[class*='group-hover:opacity-100'] {
@@ -140,16 +152,6 @@
   .ct-touch [data-ct='hud'] span[class*='backdrop-blur-md'][class*='rounded-md'] {
     font-size: 10px;
     padding: 3px 6px;
-  }
-}
-/* ---------- 6. 回忆相册：固定 w-72(288px) 在 320px 宽机型上会溢出 ---------- */
-@media (max-width: 640px) {
-  .ct-touch [data-ct='album'] {
-    width: min(calc(100vw - 24px), 18rem);
-    max-height: 46dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
   }
 }
 
@@ -250,127 +252,6 @@
   user-select: none;
 }
 
-/* ---------- 11. 手势识别（摄像头预览）在手机端的布局 ---------- */
-/* 桌面端固定在右下角会和底部提示条 / home 指示条打架，这里整体上移并缩小 */
-.ct-touch [data-ct='camwrap'] {
-  right: calc(env(safe-area-inset-right, 0px) + 10px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 52px);
-  gap: 6px;
-}
-
-.ct-touch [data-ct='camwrap'] button {
-  min-height: 40px;
-}
-
-.ct-touch [data-ct='campanel'][class*='w-48'] {
-  width: 160px;
-  height: 120px;
-}
-
-.ct-touch [data-ct='handbtn'] {
-  /* 顶栏摄像头开关：让它在手机上更像“可点”的开关 */
-  min-width: 44px;
-}
-
-/* ---------- 12. 轻提示（toast）：非 HTTPS、权限被拒等 ---------- */
-.ct-toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
-  transform: translate(-50%, 8px);
-  max-width: calc(100vw - 32px);
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgba(10, 14, 30, 0.94);
-  border: 1px solid rgba(255, 217, 138, 0.4);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-  color: #ffe9bf;
-  font-size: 12px;
-  line-height: 1.6;
-  letter-spacing: 0.02em;
-  text-align: left;
-  z-index: 70;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
-}
-
-.ct-toast.is-on {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-
-/* ---------- 13. 手势识别诊断面板（?debug=1 或加载失败时自动出现） ---------- */
-/* 居中显示：顶部右上角是“手势控制/设置”入口，面板放中间就不会挡住摄像头图标 */
-.ct-diag {
-  position: fixed;
-  z-index: 80;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(92vw, 420px);
-  max-height: 58dvh;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(4, 8, 20, 0.94);
-  border: 1px solid rgba(120, 200, 255, 0.35);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.7);
-  color: #cfe9ff;
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-touch-callout: default;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-
-.ct-diag-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #8fd4ff;
-}
-
-.ct-diag-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.ct-diag-tools .ct-diag-copy {
-  margin-left: 0;
-}
-
-.ct-diag-copy {
-  margin-left: auto;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(143, 212, 255, 0.4);
-  background: rgba(143, 212, 255, 0.12);
-  color: #bfe6ff;
-  font-size: 11px;
-  line-height: 1.2;
-}
-
-.ct-diag-copy + .ct-diag-copy {
-  margin-left: 0;
-}
-
-.ct-diag-body {
-  margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 .ct-touch input,
 .ct-touch textarea {
   -webkit-user-select: text;
@@ -386,4 +267,34 @@
 .ct-touch img {
   -webkit-user-drag: none;
   user-drag: none;
+}
+
+/* ---------- 11. 轻提示（toast）：iOS 上的手势降级说明等 ---------- */
+.ct-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
+  transform: translate(-50%, 8px);
+  max-width: calc(100vw - 32px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(10, 14, 30, 0.94);
+  border: 1px solid rgba(255, 217, 138, 0.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  color: #ffe9bf;
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  text-align: center;
+  z-index: 70;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ct-toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
