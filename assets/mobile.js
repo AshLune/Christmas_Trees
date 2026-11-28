@@ -208,7 +208,7 @@
    *    （React 会重新挂载面板，所以靠 MutationObserver 反复补标）
    * ------------------------------------------------------------------ */
   function tagNodes() {
-    var nodes = root.querySelectorAll('div');
+    var nodes = root.querySelectorAll('div,button');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.dataset.ct) continue;
@@ -230,6 +230,15 @@
         c.contains('backdrop-blur-md')
       ) {
         el.dataset.ct = 'status';
+      } else if (c.contains('fixed') && c.contains('bottom-4') && c.contains('right-4')) {
+        // 摄像头预览容器（手势识别打开后由 Hz 渲染）
+        el.dataset.ct = 'camwrap';
+      } else if (c.contains('bg-black/90') && c.contains('rounded-lg')) {
+        // 摄像头预览画面
+        el.dataset.ct = 'campanel';
+      } else if (el.tagName === 'BUTTON' && (el.title || '').indexOf('手势控制') >= 0) {
+        // 顶栏里的“手势控制（需要摄像头）”开关
+        el.dataset.ct = 'handbtn';
       }
     }
   }
@@ -290,7 +299,124 @@
   });
 
   /* ------------------------------------------------------------------ *
-   * 6. 启动
+   * 6. 摄像头 / 手势识别（MediaPipe Hands）在手机上的适配
+   *    - 手机浏览器只允许 https / localhost 页面调用摄像头，
+   *      非安全上下文下直接给出可操作的提示，避免白等 24MB 引擎资源
+   *    - 取流约束补上前置摄像头与 640x480 上限：
+   *      手机默认 {video:true} 可能给后置相机或 1080p，推理会明显变慢
+   * ------------------------------------------------------------------ */
+  var toastEl = null;
+  var toastTimer = 0;
+
+  function toast(message, ms) {
+    if (!doc.body) return;
+    if (!toastEl) {
+      toastEl = doc.createElement('div');
+      toastEl.className = 'ct-toast';
+      doc.body.appendChild(toastEl);
+    }
+    toastEl.textContent = message;
+    toastEl.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove('is-on');
+    }, ms || 4500);
+  }
+
+  var secureContext = window.isSecureContext !== false;
+
+  // 非安全上下文：部分浏览器会完全隐藏 mediaDevices，
+  // 这里补一个会明确拒绝的实现，避免第三方组件走旧接口报 TypeError。
+  if (!secureContext) {
+    var hasMd = 'mediaDevices' in navigator && navigator.mediaDevices;
+    if (!hasMd) {
+      try {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: {
+            getUserMedia: function () {
+              var err = new DOMException('camera requires a secure context', 'NotAllowedError');
+              err.__ctInsecure = true;
+              return Promise.reject(err);
+            },
+          },
+        });
+      } catch (e) {
+        /* 某些浏览器不允许改写 navigator，忽略即可 */
+      }
+    }
+    if (window.MediaStreamTrack && !window.MediaStreamTrack.getSources) {
+      window.MediaStreamTrack.getSources = function (cb) {
+        try {
+          cb([]);
+        } catch (e) {
+          /* noop */
+        }
+      };
+    }
+  }
+
+  // 给 getUserMedia 补手机端摄像头约束（不影响显式传入的 deviceId）
+  (function patchCameraConstraints() {
+    var md = navigator.mediaDevices;
+    if (!md || typeof md.getUserMedia !== 'function' || md.__ctPatched) return;
+    var orig = md.getUserMedia.bind(md);
+
+    function normalize(constraints) {
+      var out = constraints ? Object.assign({}, constraints) : {};
+      if (!('video' in out)) return out; // 纯音频调用不处理
+      var v = out.video;
+      if (v === false) return out;
+      if (v === true || v == null) v = {};
+      if (typeof v !== 'object') return out;
+      var next = Object.assign({}, v);
+      if (!next.facingMode && !next.deviceId) next.facingMode = 'user';
+      if (!next.width) next.width = { ideal: 640 };
+      if (!next.height) next.height = { ideal: 480 };
+      out.video = next;
+      return out;
+    }
+
+    md.getUserMedia = function (constraints) {
+      return orig(normalize(constraints)).catch(function (err) {
+        var name = err && err.name;
+        if (name === 'OverconstrainedError' || name === 'NotFoundError' || name === 'TypeError') {
+          // 个别机型不接受 ideal 尺寸，退回最小约束重试一次
+          return orig({ audio: constraints && constraints.audio, video: { facingMode: 'user' } });
+        }
+        if (!err || !err.__ctInsecure) {
+          if (name === 'NotAllowedError' || name === 'SecurityError') {
+            toast('需要摄像头权限：请在浏览器地址栏的站点设置里允许摄像头，然后重新打开', 6000);
+          } else if (name === 'NotReadableError') {
+            toast('摄像头被占用：请先关闭其它正在使用摄像头的应用', 5000);
+          }
+        }
+        throw err;
+      });
+    };
+    md.__ctPatched = true;
+  })();
+
+  // 非 HTTPS 时点“手势控制”直接说明原因，不进入引擎加载流程
+  doc.addEventListener(
+    'click',
+    function (ev) {
+      var target = ev.target;
+      var btn = target && target.closest ? target.closest('button[title*="手势控制"]') : null;
+      if (!btn || secureContext) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+      toast(
+        '手机浏览器只允许 https 或 localhost 页面调用摄像头。请用 HTTPS 地址打开（例如部署到 GitHub Pages），当前 http 地址下无法使用手势识别。',
+        7500
+      );
+    },
+    true
+  );
+
+  /* ------------------------------------------------------------------ *
+   * 7. 启动
    * ------------------------------------------------------------------ */
   var observer = new MutationObserver(scheduleScan);
   observer.observe(root, { childList: true, subtree: true });
@@ -320,6 +446,12 @@
     },
     get suppressed() {
       return state.suppressed;
+    },
+    get secure() {
+      return secureContext;
+    },
+    get cameraPatched() {
+      return !!(navigator.mediaDevices && navigator.mediaDevices.__ctPatched);
     },
   };
 })();
