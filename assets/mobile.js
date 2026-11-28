@@ -533,7 +533,7 @@
     ['instantiate', 'instantiateStreaming', 'compile', 'compileStreaming'].forEach(function (op) {
       var orig = WebAssembly[op];
       if (typeof orig !== 'function') return;
-      WebAssembly[op] = function () {
+      var wrapped = function () {
         var size = -1;
         try {
           var first = arguments[0];
@@ -571,6 +571,12 @@
         }
         return result;
       };
+      wrapped.__ct = true;
+      try {
+        WebAssembly[op] = wrapped;
+      } catch (e) {
+        /* 某些浏览器不允许改写 WebAssembly 命名空间 */
+      }
     });
   })();
 
@@ -599,11 +605,85 @@
     }
   }
 
+  /* 网络探针：记录所有 mediapipe 资源请求（fetch / XHR）的状态与耗时，
+     用来判断卡住的是不是某个资源下载。 */
+  var netLog = [];
+  (function instrumentNet() {
+    function push(url) {
+      var rec = { url: String(url).split('/').pop().split('?')[0], t0: Date.now(), done: false, status: 0, err: '' };
+      netLog.push(rec);
+      if (netLog.length > 6) netLog.shift();
+      return rec;
+    }
+    var origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+      window.fetch = function (input) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (url.indexOf('mediapipe/') < 0) return origFetch.apply(window, arguments);
+        var rec = push(url);
+        var p = origFetch.apply(window, arguments);
+        if (p && typeof p.then === 'function') {
+          p.then(
+            function (r) {
+              rec.done = true;
+              rec.status = r.status;
+            },
+            function (e) {
+              rec.done = true;
+              rec.err = String((e && e.message) || e).slice(0, 40);
+            }
+          );
+        }
+        return p;
+      };
+    }
+    if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+      var origOpen = XMLHttpRequest.prototype.open;
+      var origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__ctUrl = String(url);
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        var url = this.__ctUrl || '';
+        if (url.indexOf('mediapipe/') >= 0) {
+          var rec = push(url);
+          var xhr = this;
+          this.addEventListener('load', function () {
+            rec.done = true;
+            rec.status = xhr.status;
+          });
+          this.addEventListener('error', function () {
+            rec.done = true;
+            rec.err = 'error';
+          });
+          this.addEventListener('abort', function () {
+            rec.done = true;
+            rec.err = 'abort';
+          });
+        }
+        return origSend.apply(this, arguments);
+      };
+    }
+  })();
+
+  function netOpsText() {
+    if (!netLog.length) return '-';
+    return netLog
+      .slice(-4)
+      .map(function (r) {
+        if (!r.done) return r.url + '(pending ' + Math.round((Date.now() - r.t0) / 1000) + 's)';
+        if (r.err) return r.url + '(:' + r.err + ')';
+        return r.url + '(' + r.status + ',' + (Date.now() - r.t0) + 'ms)';
+      })
+      .join(' ');
+  }
+
   var diagEl = null;
   var diagErrors = [];
   var diagOpen = /[?&]debug=1/.test(location.search);
   var forceNoSimd = /[?&]nosimd=1/.test(location.search);
-  var BUILD_TAG = 'mobile-2026-11-28T16:15Z';
+  var BUILD_TAG = 'mobile-2026-11-28T16:45Z';
 
   // ?nosimd=1：让 MediaPipe 走非 SIMD 的 wasm 构建（排查 iOS 上 SIMD 构建卡死）
   if (forceNoSimd && window.WebAssembly && typeof WebAssembly.validate === 'function') {
@@ -778,7 +858,9 @@
         ' scripts=' + document.querySelectorAll('script[src*="mediapipe"]').length,
       'nosimd=' + (forceNoSimd ? 'yes' : 'no'),
       'wasmOps=' + wasmOpsText(),
-      'instStreaming=' + (window.WebAssembly && typeof WebAssembly.instantiateStreaming === 'function' ? 'yes' : 'no'),
+      'netOps=' + netOpsText(),
+      'instStreaming=' + (window.WebAssembly && typeof WebAssembly.instantiateStreaming === 'function' ? 'yes' : 'no') +
+        ' wasmHook=' + (window.WebAssembly && WebAssembly.instantiate && WebAssembly.instantiate.__ct ? 'on' : 'off'),
     ];
     // 首帧迟迟不返回：引擎初始化/推理卡住
     if ((d.frames || 0) > 0 && (d.results || 0) === 0 && state.tappedAt && Date.now() - state.tappedAt > 20000) {
@@ -1009,6 +1091,16 @@
     }
   }, 1500);
   setInterval(renderDiag, 1200);
+
+  // ?debug=1 时：开启摄像头 12s 后自动跑一次自检，省得用户还要手动点按钮
+  var autoSelfTested = false;
+  setInterval(function () {
+    if (!diagOpen || autoSelfTested) return;
+    if (!state.tappedAt || Date.now() - state.tappedAt < 12000) return;
+    if (state.selfTest && state.selfTest !== '未运行') return;
+    autoSelfTested = true;
+    runEngineSelfTest();
+  }, 2000);
 
   // 自动兼容回退：SIMD 构建卡住 18s 且没有任何结果 → 自动切非 SIMD 再试一次（每个会话只切一次）
   var autoFallbackTried = false;
