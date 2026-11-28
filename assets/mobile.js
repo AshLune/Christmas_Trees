@@ -397,20 +397,80 @@
     md.__ctPatched = true;
   })();
 
-  // 非 HTTPS 时点“手势控制”直接说明原因，不进入引擎加载流程
+  /* ------------------------------------------------------------------ *
+   * 摄像头预热
+   *   iOS Safari 的 getUserMedia 需要在用户手势（transient activation）附近调用；
+   *   而应用要先把 20MB+ 的 MediaPipe 资源下载完才去取流，那时激活期早已过去，
+   *   表现为迟迟不弹权限框、或直接失败。
+   *   做法：点开关的同一个手势里先请求一次权限、拿到流立刻释放，再触发应用开关，
+   *   应用随后取流时已是"已授权"状态。
+   * ------------------------------------------------------------------ */
+  var warmTried = false;
+  var warmPromise = null;
+  var replaying = false;
+
+  function warmUpCamera() {
+    if (warmPromise) return warmPromise;
+    var md = navigator.mediaDevices;
+    if (!md || typeof md.getUserMedia !== 'function') {
+      warmPromise = Promise.resolve(false);
+      return warmPromise;
+    }
+    warmPromise = md
+      .getUserMedia({ video: { facingMode: 'user' } })
+      .then(function (stream) {
+        stream.getTracks().forEach(function (track) {
+          try {
+            track.stop();
+          } catch (e) {
+            /* noop */
+          }
+        });
+        return true;
+      })
+      .catch(function (err) {
+        pushDiagError('warmup: ' + ((err && err.name) || '') + ' ' + ((err && err.message) || ''));
+        return false;
+      });
+    return warmPromise;
+  }
+
   doc.addEventListener(
     'click',
     function (ev) {
       var target = ev.target;
       var btn = target && target.closest ? target.closest('button[title*="手势控制"]') : null;
-      if (!btn || secureContext) return;
+      if (!btn || replaying) return;
+
+      // 非 HTTPS：直接说明原因，不进入引擎加载流程
+      if (!secureContext) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+        toast(
+          '手机浏览器只允许 https 或 localhost 页面调用摄像头。请用 HTTPS 地址打开（例如部署到 GitHub Pages），当前 http 地址下无法使用手势识别。',
+          7500
+        );
+        return;
+      }
+
+      if (warmTried) return; // 预热过（或已放弃）就直接放行
+
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-      toast(
-        '手机浏览器只允许 https 或 localhost 页面调用摄像头。请用 HTTPS 地址打开（例如部署到 GitHub Pages），当前 http 地址下无法使用手势识别。',
-        7500
-      );
+      warmTried = true;
+
+      var replay = function () {
+        replaying = true;
+        setTimeout(function () {
+          replaying = false;
+          btn.click();
+        }, 0);
+      };
+
+      // 最多等 5s：权限弹窗一直不处理时，也别让开关像"没反应"
+      Promise.race([warmUpCamera(), new Promise(function (r) { setTimeout(r, 5000); })]).then(replay);
     },
     true
   );
