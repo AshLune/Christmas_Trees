@@ -207,8 +207,8 @@
   opacity: 0;
   transform: scale(0.55);
   transition:
-    opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.08s ease,
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
     left 0.05s linear,
     top 0.05s linear;
   background: transparent;
@@ -221,6 +221,12 @@
 .ct-bloom-ring.is-on {
   opacity: 1;
   transform: scale(1);
+}
+
+/* 按住瞬间的反馈：圆环立刻出现，并在长按判定时长（默认 180ms）内轻微收拢 */
+.ct-bloom-ring.is-charging {
+  opacity: 0.75;
+  transform: scale(0.92);
 }
 
 .ct-bloom-ring::after {

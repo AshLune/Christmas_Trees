@@ -32,7 +32,10 @@
 
   html.classList.add('ct-touch');
 
-  var HOLD_MS = 320; // 长按判定时长
+  // 长按判定时长：越短越跟手，但太短会被「轻点」误触发。
+  // 默认 180ms（常见轻点 60~140ms），可在地址栏用 ?hold=150 之类的参数临时调整。
+  var holdParam = parseInt((location.search.match(/[?&]hold=(\d+)/) || [])[1], 10);
+  var HOLD_MS = holdParam >= 80 && holdParam <= 800 ? holdParam : 180;
   var MOVE_TOL = 14; // 长按期间允许的手指抖动（px）
   var state = {
     blooming: false,
@@ -125,6 +128,7 @@
     if (state.blooming) return;
     state.blooming = true;
     state.blooms++;
+    ring.classList.remove('is-charging');
     ring.style.left = state.x + 'px';
     ring.style.top = state.y + 'px';
     ring.classList.add('is-on');
@@ -136,6 +140,18 @@
         /* 忽略：部分浏览器/系统不支持 */
       }
     }
+  }
+
+  /* 按住瞬间就给视觉反馈：圆环立刻出现并轻微收拢，长按判定一到就转成绽放态。
+     这样即使判定时长只有 180ms，手感也不会显得“没反应”。 */
+  function showCharge() {
+    ring.style.left = state.x + 'px';
+    ring.style.top = state.y + 'px';
+    ring.classList.add('is-charging');
+  }
+
+  function hideCharge() {
+    ring.classList.remove('is-charging');
   }
 
   function endBloom() {
@@ -151,6 +167,7 @@
     if (ev.touches.length !== 1) {
       cancelTimer();
       endBloom();
+      hideCharge();
       state.dragging = false;
       return;
     }
@@ -159,6 +176,7 @@
     state.startY = state.y = t.clientY;
     state.dragging = false;
     cancelTimer();
+    showCharge();
     state.timer = setTimeout(function () {
       state.timer = 0;
       if (!state.dragging) startBloom();
@@ -179,6 +197,7 @@
         // 手指在长按判定前就滑动了 → 判定为拖动旋转，不绽放
         state.dragging = true;
         cancelTimer();
+        hideCharge();
       }
     }
     if (state.blooming) {
@@ -194,6 +213,7 @@
     if (ev.touches.length === 0) {
       cancelTimer();
       endBloom();
+      hideCharge();
       state.dragging = false;
     }
   }
