@@ -21,6 +21,7 @@
 | 滚轮缩放（OrbitControls 推拉相机） | **双指张开 = 拉近，双指收拢 = 拉远** | 沿用 OrbitControls 自带的 `touches.TWO = DOLLY_PAN`，本次只确保它不被新加的手势层干扰 |
 | 按住鼠标（`onMouseDown` → `gesture = PINCH`）让星光绽放 | **单指长按 → 星光绽放**，松手结束 | `assets/mobile.js` 判定长按后，向应用根节点派发合成的 `mousedown` / `mouseup`，复用应用自身的绽放逻辑 |
 | 鼠标拖动旋转 | 单指拖动旋转 | OrbitControls 自带，未改动 |
+| 鼠标悬停相框 + 按住 → 相框飞到镜头前放大 2.5 倍 | **单指长按相框 → 同样放大**，同时粒子继续绽放 | 长按时把触点坐标持续写入应用的 `handData.x/y`（派发合成 `mousemove`，`buttons=1`），复用它原有的射线检测与放大逻辑；松手回到原位 |
 | `:hover` 显示相册缩略图删除按钮 | 缩略图右上角常驻小圆钮 | `assets/mobile.css` 覆盖 |
 | 摄像头手势识别（MediaPipe Hands） | **不可用 → 明确降级提示** | 见下一节 |
 
@@ -33,6 +34,10 @@
 - `MOVE_TOL = 14`：长按判定期间手指位移超过 14px 即判定为「拖动旋转」，不触发绽放，同时圆环消失
 - 第二根手指按下时立即取消长按计时，保证双指缩放不受影响
 - 轻点不会绽放：触屏浏览器在 `touchend` 后补发的合成 `mousedown/mouseup/mousemove` 会被拦截
+- **相框放大**：长按时除了派发 `mousedown`，还会以 50ms 节流派发带 `buttons=1` 的 `mousemove`，
+  把触点坐标写进 `handData.x/y`。桌面端相框放大就是「`handData.x/y` 射线命中 + `gesture=PINCH`」，
+  所以手机端长按在相框上会走完全相同的逻辑：相框飞到镜头前、放大 2.5 倍，
+  同时 `gesture` 保持 `PINCH`，粒子绽放照常进行；松手（`mouseup`）后相框回到原位。
 
 ## 二、摄像头手势：桌面端保留，手机端统一降级
 

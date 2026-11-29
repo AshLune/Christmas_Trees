@@ -117,6 +117,19 @@
     return true;
   }
 
+  /* 同步“指针位置”给应用：
+     3D 场景里的相框放大是靠 handData.x/y + gesture=PINCH 的射线检测实现的。
+     手机端只派发 mousedown 没有坐标，射线打不到相框，所以长按时要补 mousemove。
+     buttons=1 → 应用内部把 gesture 维持为 PINCH（粒子绽放同时也保持）。 */
+  var lastMoveAt = 0;
+
+  function firePointer(force) {
+    var now = performance.now();
+    if (!force && now - lastMoveAt < 50) return;
+    lastMoveAt = now;
+    fire('mousemove', 1);
+  }
+
   function cancelTimer() {
     if (state.timer) {
       clearTimeout(state.timer);
@@ -133,6 +146,8 @@
     ring.style.top = state.y + 'px';
     ring.classList.add('is-on');
     fire('mousedown', 1);
+    // 立刻同步指针位置：相框放大依赖这个坐标做射线检测
+    firePointer(true);
     if (navigator.vibrate) {
       try {
         navigator.vibrate(12);
@@ -205,6 +220,8 @@
       state.y = t.clientY;
       ring.style.left = state.x + 'px';
       ring.style.top = state.y + 'px';
+      // 手指移动时同步给应用：相框会跟着手指重新做射线命中（悬停到哪张就放大哪张）
+      firePointer(false);
     }
   }
 
