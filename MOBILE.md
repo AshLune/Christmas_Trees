@@ -82,7 +82,7 @@
   - 引入 `assets/mobile.css`、`assets/mobile.js` 与 `assets/desktop.js`
   - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`
 
-### 打包产物 `assets/index-CZPyPNXc.js` 的 7 处补丁
+### 打包产物 `assets/index-CZPyPNXc.js` 的 9 处补丁
 
 补丁都是「把写死的常量/行为改成由 `window.__CT_*` 控制」，不设置这些全局变量时保持原有行为：
 
@@ -95,6 +95,8 @@
 | 5 | `new Q(0,0,-5)`（相框放大时距相机距离） | `new Q(0,0,-(window.__CT_FRAME_DIST\|\|5))` | 手机端把放大后的相框放远到 7，避免超出窄屏 |
 | 6 | `D=2.5`（相框放大倍率） | `D=window.__CT_FRAME_SCALE\|\|2.5` | 手机端按宽高比反推倍率，保证整框完整显示 |
 | 7 | `vl((h,m)=>{f.current&&r===ls.TREE&&(f.current.rotation.y+=m*.12)})` | 追加跟随 `window.__CT_LOOK_YAW`（每帧最多 0.12rad） | 桌面端鼠标移动即旋转 |
+| 8 | `e||af.set(r,h)` | `e||(af.set(r,h),window.__CT_R3F=l)` | 暴露 R3F store，供手机端动态调整渲染分辨率 |
+| 9 | `gl:{antialias:!1,` | `gl:{antialias:!1,powerPreference:window.__CT_GL_POWER\|\|"default",` | 手机端用 `high-performance` GPU 档位 |
 
 > 想回退：把表格右侧替换回左侧即可（每处字符串都是唯一的）。
 > 手势识别相关补丁（帧输入、摄像头等待次数）已全部回退，产物中不再残留。
@@ -113,7 +115,26 @@
   并拦截 `contextmenu`，避免长按选中文字/弹出系统菜单
 - **转屏/地址栏变化**：监听 `orientationchange`、`visualViewport.resize`，节流后派发 `resize` 让 three.js 重新测量画布
 
-## 五、桌面端：鼠标移动即旋转（新增）
+## 五、性能与画质：动态分辨率
+
+手机端不再用固定的渲染像素比，而是按实际帧率在「清晰」和「流畅」之间自动取平衡。
+
+- **起始值**：`__CT_DPR_CAP = 1.5`（`index.html` 内联脚本写入）
+- **范围**：`[1, min(devicePixelRatio, 2)]` —— 好机器可以升到 2.0（比原来的 1.5 清晰 33% 像素量），
+  弱机器可以降到 1.0（明显更流畅）
+- **调节节奏**：每 1.5s 采样一次帧率
+  - `< 45fps` → 像素比 −0.15（优先流畅）
+  - `> 57fps` → 像素比 +0.15（优先清晰）
+  - 启动前 5s 为预热期，不调节（避免资源加载阶段误判）
+- **实现**：产物补丁把 R3F store 暴露为 `window.__CT_R3F`，`mobile.js` 直接调用
+  `gl.setPixelRatio(n)` + `gl.setSize(w, h, false)`；后处理的 EffectComposer 每帧比较 `gl` 的
+  pixelRatio，变化后自动重建 render target，所以泛光/暗角不会错位。
+  （R3F 自带的 `setDpr` 会被 Canvas 的 `dpr` 属性覆盖回去，故不用它。）
+- **GPU 档位**：手机端 `powerPreference: "high-performance"`，台式机保持默认
+- **观察方式**：控制台执行 `__CT.dpr` / `__CT.dprApplied` / `__CT.dprLog` 可看到实时值与本轮采样
+- 桌面端不启用（`mobile.js` 在非触屏设备直接返回），渲染像素比仍为 1（Retina 为 2）
+
+## 六、桌面端：鼠标移动即旋转（新增）
 
 需求：不用按住左键，移动鼠标就能旋转场景；**按住左键让星光绽放的设定保持不变**。
 
@@ -128,12 +149,12 @@
   手机/平板走 `mobile.js` 的单指拖动旋转
 - **调参**：`assets/desktop.js` 里的 `RANGE`（默认 0.7rad）控制鼠标到屏幕边缘的旋转幅度
 
-## 六、验证方式
+## 七、验证方式
 
 自动化验收（Edge headless + CDP 真实触摸事件 + 页面内合成 TouchEvent，共 **32 项**）覆盖：
 
 - 触屏识别、文案替换、`data-ct` 打标、安全区、字号、触控目标尺寸
-- 竖屏相机机位、`dpr` 上限 1.5、无横向溢出（390px / 320px / 横屏 844×390）
+- 竖屏相机机位、渲染像素比落在自适应区间 1~1.5、无横向溢出（390px / 320px / 横屏 844×390）
 - 长按 → 绽放（画面差异 36%~64%）、松手退出、只触发一次
 - 轻点不绽放、触屏补发的合成鼠标事件被拦截
 - 双指张开画面亮部增大（拉近）、双指收拢画面亮部变小（拉远）、双指不误触发绽放
@@ -155,6 +176,13 @@
 
 - 竖屏 390×844：距离 7、倍率 1.74、投影宽度占屏宽 77.9%
 - 320 窄屏：倍率 2.12、占宽 77.9%；横屏封顶 2.5；桌面仍为默认 5 / 2.5
+
+**动态分辨率（13 项）**
+
+- 产物暴露 R3F store；起始 `dpr = 1.5`、渲染器 pixelRatio 同步、上限封顶 2
+- 预热期内不调节；帧率不足时自动下调（headless 下 1.5 → 1.0），渲染器 pixelRatio 与画布分辨率同步变化
+- 降分辨率后画面仍正常渲染（截图亮度差异 < 60%，非黑屏）
+- 桌面端不启用，渲染像素比保持 1
 
 手动验证建议（Chrome DevTools）：
 

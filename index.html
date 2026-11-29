@@ -38,6 +38,8 @@
         var touch = coarse || (navigator.maxTouchPoints || 0) > 0;
         window.__CT_TOUCH = touch;
         window.__CT_DPR_CAP = touch ? 1.5 : 2;
+        // 手机端优先使用高性能 GPU 档位（桌面保持默认）
+        window.__CT_GL_POWER = touch ? 'high-performance' : 'default';
         window.__CT_HINT = touch ? '单指旋转 · 双指缩放 · 长按绽放' : '';
         window.__CT_DELETE_HINT = touch
           ? '支持 JPG / PNG / WEBP，照片保存在本机浏览器，点右上角图标删除'
