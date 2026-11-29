@@ -20,8 +20,7 @@
 | --- | --- | --- |
 | 滚轮缩放（OrbitControls 推拉相机） | **双指张开 = 拉近，双指收拢 = 拉远** | 沿用 OrbitControls 自带的 `touches.TWO = DOLLY_PAN`，本次只确保它不被新加的手势层干扰 |
 | 按住鼠标（`onMouseDown` → `gesture = PINCH`）让星光绽放 | **单指长按 → 星光绽放**，松手结束 | `assets/mobile.js` 判定长按后，向应用根节点派发合成的 `mousedown` / `mouseup`，复用应用自身的绽放逻辑 |
-| 鼠标拖动旋转 | 单指拖动旋转 | OrbitControls 自带，未改动 |
-| **鼠标移动即旋转**（新增，无需按键） | 不适用（手机端由单指拖动旋转） | `assets/desktop.js` 把鼠标横向位置换算成偏航目标写入 `window.__CT_LOOK_YAW`；产物里每帧旋转逻辑读取并平滑追赶（每帧最多 0.12rad）。按住任何鼠标键时不参与，避免与拖动旋转/按住绽放冲突 |
+| 鼠标拖动旋转 | 单指拖动旋转 | OrbitControls 自带，未改动（桌面端仍只有「按住左键拖动」才旋转） |
 | 鼠标悬停相框 + 按住 → 相框飞到镜头前放大 2.5 倍 | **单指长按相框 → 同样放大**，同时粒子继续绽放 | 长按时把触点坐标持续写入应用的 `handData.x/y`（派发合成 `mousemove`，`buttons=1`），复用它原有的射线检测与放大逻辑；松手回到原位 |
 | `:hover` 显示相册缩略图删除按钮 | 缩略图右上角常驻小圆钮 | `assets/mobile.css` 覆盖 |
 | 摄像头手势识别（MediaPipe Hands） | **不可用 → 明确降级提示** | 见下一节 |
@@ -68,21 +67,19 @@
 
 - `assets/mobile.css`：手机端样式层，所有规则都限定在 `.ct-touch` 或窄屏媒体查询下
 - `assets/mobile.js`：触屏适配层（长按绽放、合成鼠标事件拦截、HUD 打标、视口变化重算、
-  手机端手势降级提示、轻提示组件）
-- `assets/desktop.js`：桌面端鼠标跟随旋转（只在「精确指针 + 可悬停」设备启用，
-  把鼠标横向位置写入 `window.__CT_LOOK_YAW`；按住鼠标键时不参与）
+  手机端手势降级提示、轻提示组件、动态分辨率）
 
 ### 修改
 
 - `index.html`
   - `viewport` 增加 `viewport-fit=cover`、`maximum-scale=1`、`user-scalable=no`
   - 增加 `theme-color`、`apple-mobile-web-app-*`、内联 SVG favicon、`format-detection`
-  - 增加早期内联脚本：探测触屏、写入 `__CT_TOUCH` / `__CT_DPR_CAP` / `__CT_CAM_Y` / `__CT_CAM_Z` /
-    `__CT_HINT` / `__CT_DELETE_HINT` / `__CT_FRAME_DIST` / `__CT_FRAME_SCALE`
-  - 引入 `assets/mobile.css`、`assets/mobile.js` 与 `assets/desktop.js`
+  - 增加早期内联脚本：探测触屏、写入 `__CT_TOUCH` / `__CT_DPR_CAP` / `__CT_GL_POWER` / `__CT_CAM_Y` /
+    `__CT_CAM_Z` / `__CT_HINT` / `__CT_DELETE_HINT` / `__CT_FRAME_DIST` / `__CT_FRAME_SCALE`
+  - 引入 `assets/mobile.css` 与 `assets/mobile.js`
   - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`
 
-### 打包产物 `assets/index-CZPyPNXc.js` 的 9 处补丁
+### 打包产物 `assets/index-CZPyPNXc.js` 的 8 处补丁
 
 补丁都是「把写死的常量/行为改成由 `window.__CT_*` 控制」，不设置这些全局变量时保持原有行为：
 
@@ -94,12 +91,12 @@
 | 4 | `camera:{position:[0,1.5,22],fov:45}` | `camera:{position:[0,window.__CT_CAM_Y\|\|1.5,window.__CT_CAM_Z\|\|22],fov:45}` | 竖屏按屏幕比例把初始机位拉远/抬高，避免树顶被标题压住、底座出画 |
 | 5 | `new Q(0,0,-5)`（相框放大时距相机距离） | `new Q(0,0,-(window.__CT_FRAME_DIST\|\|5))` | 手机端把放大后的相框放远到 7，避免超出窄屏 |
 | 6 | `D=2.5`（相框放大倍率） | `D=window.__CT_FRAME_SCALE\|\|2.5` | 手机端按宽高比反推倍率，保证整框完整显示 |
-| 7 | `vl((h,m)=>{f.current&&r===ls.TREE&&(f.current.rotation.y+=m*.12)})` | 追加跟随 `window.__CT_LOOK_YAW` / `__CT_LOOK_PITCH`（每轴每帧最多 0.12rad），自转可被 `__CT_NO_AUTO_SPIN` 关闭 | 桌面端鼠标上下左右移动即旋转 |
-| 8 | `e||af.set(r,h)` | `e||(af.set(r,h),window.__CT_R3F=l)` | 暴露 R3F store，供手机端动态调整渲染分辨率 |
-| 9 | `gl:{antialias:!1,` | `gl:{antialias:!1,powerPreference:window.__CT_GL_POWER\|\|"default",` | 手机端用 `high-performance` GPU 档位 |
+| 7 | `e||af.set(r,h)` | `e||(af.set(r,h),window.__CT_R3F=l)` | 暴露 R3F store，供手机端动态调整渲染分辨率 |
+| 8 | `gl:{antialias:!1,` | `gl:{antialias:!1,powerPreference:window.__CT_GL_POWER\|\|"default",` | 手机端用 `high-performance` GPU 档位 |
 
 > 想回退：把表格右侧替换回左侧即可（每处字符串都是唯一的）。
 > 手势识别相关补丁（帧输入、摄像头等待次数）已全部回退，产物中不再残留。
+> 曾经加过的「鼠标移动即旋转」补丁（第 7 处的旧版本）已按需求完全撤除，产物中不再有 `__CT_LOOK_*`。
 
 ## 四、手机端布局适配点
 
@@ -134,25 +131,7 @@
 - **观察方式**：控制台执行 `__CT.dpr` / `__CT.dprApplied` / `__CT.dprLog` 可看到实时值与本轮采样
 - 桌面端不启用（`mobile.js` 在非触屏设备直接返回），渲染像素比仍为 1（Retina 为 2）
 
-## 六、桌面端：鼠标移动即旋转（新增）
-
-需求：不用按住左键，移动鼠标就能旋转场景（上下左右全方向跟随）；**按住左键让星光绽放的设定保持不变**。
-
-- **水平映射**：鼠标横向位置 → 绕 Y 轴旋转。最左 ≈ −0.7rad，正中 0，最右 ≈ +0.7rad（约 ±40°）
-- **垂直映射**：鼠标纵向位置 → 绕 X 轴旋转。顶部 ≈ +0.32rad（上仰），底部 ≈ −0.32rad（下俯，约 ±18°）
-- 两个轴同时生效，鼠标斜着移动时场景就是斜着转
-- **手感**：产物里每帧每轴最多追赶 0.12rad，所以鼠标快速掠过时是平滑跟随而不是瞬移；
-  鼠标停下后角度保持不变（不会继续转）
-- **不冲突**：
-  - 按住任何鼠标键（左键拖动旋转 / 按住绽放）时，鼠标跟随暂停，避免两种旋转叠加
-  - 原来的「拖动旋转」「滚轮缩放」「按住左键绽放」「悬停相框放大」全部照旧
-  - 鼠标移出窗口时停在当前角度，从侧边回来不会突然转一大截
-- **只在桌面启用**：`assets/desktop.js` 要求 `(hover: hover) and (pointer: fine)` 且无触点，
-  手机/平板走 `mobile.js` 的单指拖动旋转
-- **调参**：`assets/desktop.js` 里的 `RANGE_YAW`（默认 0.7）与 `RANGE_PITCH`（默认 0.32）
-- **调试开关**：`window.__CT_NO_AUTO_SPIN = true` 可临时关掉场景自转，便于单独观察鼠标旋转
-
-## 七、验证方式
+## 六、验证方式
 
 自动化验收（Edge headless + CDP 真实触摸事件 + 页面内合成 TouchEvent，共 **32 项**）覆盖：
 
@@ -167,14 +146,12 @@
 手机端降级验收（iPhone / Android 两种 UA）：点「手势控制」→ 出现「当前设备不支持摄像头手势，请使用触摸操作」提示、
 不加载任何 `mediapipe/` 资源、不出现摄像头预览、页面不崩；桌面端点同一按钮仍能正常开启手势识别。
 
-**桌面端鼠标跟随（12 项）**
+**桌面端旋转（4 项）**
 
-- 初始不产生偏航/俯仰量；鼠标最右 → `+0.7rad`，最左 → `-0.7rad`；顶部 `+0.31rad`，底部 `-0.31rad`
-- 场景绕 Y 轴实际转动 Δ≈-1.31rad（右 → 左）、绕 X 轴 Δ≈0.60rad（上 → 下），验证时用 `__CT_NO_AUTO_SPIN` 关掉自转以排除干扰
-- 斜向移动时两轴同时生效
-- 按住鼠标时移动不改变旋转目标（避免与拖动旋转/按住绽放冲突）
-- 按住左键仍触发粒子绽放（截图差异 >10%）
-- 无 JS 报错
+- 不加载 `assets/desktop.js`，页面里不存在 `__CT_LOOK_*` 全局变量
+- 不按鼠标键时移动鼠标：场景转角只按原有自转速度变化（3s 内 ≈0.36rad），不会因鼠标位置额外旋转
+- 按住左键拖动：相机照常绕目标转动（OrbitControls 原逻辑）
+- 按住左键仍然触发粒子绽放
 
 **相框放大（7 项）**
 
