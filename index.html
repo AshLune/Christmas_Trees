@@ -72,16 +72,29 @@
           window.__CT_FRAME_SCALE = Math.round(Math.max(0.9, Math.min(2.5, frameScale)) * 100) / 100;
 
           /*
-           * 性能与画质：
+           * 性能与画质（手机端）：
+           *   __CT_LITE         → 低端机自动进轻量模式（原版只有 ?lite 参数能触发，
+           *                        粒子 6000→1500、礼盒/铃铛 220→80、星点 1400→400、雪 4000→1500）
            *   __CT_FPS_CAP      → 渲染循环上限 60fps（120Hz 机型省一半 GPU 开销，也少发热降频）
-           *   __CT_BLOOM_MOBILE → 手机端也挂泛光（原本只有桌面有），但用更省的参数
-           *                        levels 5（桌面 8）、resolutionScale 0.35（桌面 0.5）
-           *                        运行时若帧率不足，mobile.js 会把泛光关掉
+           *   __CT_BLOOM_*      → 泛光的层数/分辨率比例（桌面默认 8 / 0.5，手机 6 / 0.4）
+           *                       低端机不挂后处理，保持最省
            */
+          var lowEnd =
+            !!window.__CT_TOUCH &&
+            ((navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+              (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4));
+          // 手动 ?lite=1 优先：用户要求轻量时不再挂后处理
+          var urlLite = false;
+          try {
+            urlLite = new URLSearchParams(window.location.search).has('lite');
+          } catch (e) {
+            urlLite = false;
+          }
+          window.__CT_LITE = lowEnd || urlLite;
           window.__CT_FPS_CAP = 60;
-          window.__CT_BLOOM_MOBILE = true;
-          window.__CT_BLOOM_LEVELS = 5;
-          window.__CT_BLOOM_RES = 0.35;
+          window.__CT_BLOOM_MOBILE = !(lowEnd || urlLite);
+          window.__CT_BLOOM_LEVELS = 6;
+          window.__CT_BLOOM_RES = 0.4;
           window.__CT_BLOOM_INTENSITY = 0.95;
           window.__CT_BLOOM_RADIUS = 0.6;
 

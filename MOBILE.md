@@ -79,7 +79,7 @@
   - 引入 `assets/mobile.css` 与 `assets/mobile.js`
   - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`
 
-### 打包产物 `assets/index-CZPyPNXc.js` 的 11 处补丁
+### 打包产物 `assets/index-CZPyPNXc.js` 的 12 处补丁
 
 补丁都是「把写死的常量/行为改成由 `window.__CT_*` 控制」，不设置这些全局变量时保持原有行为：
 
@@ -95,7 +95,8 @@
 | 8 | `gl:{antialias:!1,` | `gl:{antialias:!1,powerPreference:window.__CT_GL_POWER\|\|"default",` | 手机端用 `high-performance` GPU 档位 |
 | 9 | `function sT(r){S2=requestAnimationFrame(sT),…` | 循环开头加 `__CT_FPS_CAP` 节流 | 手机端渲染上限 60fps（120Hz 机型省一半开销与发热） |
 | 10 | `z({composer:ce,normalPass:j,downSamplingPass:fe})` | 追加 `,window.__CT_COMPOSER=ce` | 暴露后处理 composer，便于调试/降级 |
-| 11 | `!h&&<EffectComposer…Bloom…>` | `(!h\|\|__CT_BLOOM_MOBILE)&&…`，Bloom 参数改由 `__CT_BLOOM_*` 控制 | **手机端也挂泛光**（原本手机端完全没有后处理，画面发平），但用更省参数：levels 5、resolutionScale 0.35 |
+| 11 | `!h&&<EffectComposer…Bloom…>` | `(!h\|\|__CT_BLOOM_MOBILE)&&…`，Bloom 参数改由 `__CT_BLOOM_*` 控制 | 非 lite 的手机端保住泛光，但用省参数的（6 层 / 0.4 比例） |
+| 12 | `Gb=…has("lite")` 与 `h=…has("lite")` | 前面加 `window.__CT_LITE` 覆盖判断 | 让低端机自动进轻量档（原版只有 `?lite` 能触发） |
 
 > 想回退：把表格右侧替换回左侧即可（每处字符串都是唯一的）。
 > 手势识别相关补丁（帧输入、摄像头等待次数）已全部回退，产物中不再残留。
@@ -117,11 +118,16 @@
 
 ## 五、性能与画质
 
-手机端一共四层优化，前两层保帧率、后两层提画质：
+先厘清原版的一个事实：**原版没有任何自动的手机降级**。代码里的两处 `lite` 判断
+（`Gb` 配置默认值、`h` 场景组件）都只读 URL 上的 `?lite` 参数，也就是说
+手机默认跑的是**完整桌面场景**——6000 粒子、4000 雪、1400 星点、220 礼盒/铃铛、
+泛光 8 层 + 暗角。这才是手机端帧率上不去的主因。
+
+现在的四层处理：
 
 ### 1. 渲染上限 60fps
 
-`__CT_FPS_CAP = 60`（仅手机端）。120Hz 的 ProMotion 机型原本会以 120fps 渲染同一画面，
+`__CT_FPS_CAP = 60`（仅手机端）。120Hz 的 ProMotion 机型原本按 120fps 渲染同一画面，
 锁到 60fps 直接省掉约一半 GPU 开销，也明显降低发热降频的概率。产物补丁在渲染循环入口做时间片判断。
 
 ### 2. 动态分辨率
@@ -142,27 +148,43 @@
 - **注意**：**不要通过关闭 EffectPass 来换帧率** —— 它是唯一把画面写屏的环节，关掉后画布会停在上一帧。
   降级只走分辨率。
 
-### 3. 手机端补上泛光（画质关键）
+### 3. 泛光参数分档（性价比最高的一刀）
 
-原版手机端是 `!h && <EffectComposer>`：触屏设备**完全没有后处理**，所以画面发平、没有光晕，
-和桌面端观感差距很大。补丁把条件改成 `(!h || __CT_BLOOM_MOBILE)`，手机端也挂泛光，
-但用更省的参数：
+泛光是手机上最贵的一段后处理。桌面默认 `levels 8 / resolutionScale 0.5`，
+手机端改成 `6 / 0.4`（bloom 贴图面积降到约 64%），光晕是低频信号，观感几乎无损：
 
-| 参数 | 桌面 | 手机 |
+| 参数 | 桌面 | 手机（非 lite） |
 | --- | --- | --- |
-| `levels`（mipmap 层数） | 8 | 5 |
-| `resolutionScale` | 0.5 | 0.35 |
+| `levels`（mipmap 层数） | 8 | 6 |
+| `resolutionScale` | 0.5 | 0.4 |
 | `intensity` | 0.85 | 0.95（补偿低分辨率下的亮度） |
 | `radius` | 0.65 | 0.6 |
 
-### 4. GPU 档位
+### 4. 低端机自动 lite
+
+原版要手动加 `?lite=1` 才降配。现在触屏设备满足
+`deviceMemory ≤ 4` 或 `hardwareConcurrency ≤ 4` 时自动置 `window.__CT_LITE = true`，
+直接复用原版的轻量档：
+
+| 项 | 完整 | lite |
+| --- | --- | --- |
+| 粒子 | 6000 | 1500 |
+| 礼盒 / 铃铛 | 220 / 220 | 80 / 80 |
+| 星点 | 1400 | 400 |
+| 雪 | 4000 | 1500 |
+| 后处理 | 泛光 + 暗角 | 无 |
+
+手动 `?lite=1` 仍然优先，效果与自动 lite 一致。
+
+### 5. GPU 档位
 
 手机端 `powerPreference: "high-performance"`，台式机保持默认。
 
 ### 观察方式
 
-控制台执行 `__CT.dpr` / `__CT.dprApplied` / `__CT.dprLog` / `__CT.fpsCap` / `__CT.bloom`
-可看到实时值与本轮采样。桌面端不启用这些（`mobile.js` 在非触屏设备直接返回），渲染像素比仍为 1（Retina 为 2）。
+控制台执行 `__CT.dpr` / `__CT.dprApplied` / `__CT.dprLog` / `__CT.fpsCap` / `__CT.bloom`，
+以及 `window.__CT_LITE`（是否轻量）、`window.__CT_COMPOSER`（后处理对象）。
+桌面端不启用这些（`mobile.js` 在非触屏设备直接返回），渲染像素比仍为 1（Retina 为 2）。
 
 ## 六、验证方式
 
@@ -204,11 +226,18 @@
 
 **手机端画质/帧率（13 项）**
 
-- 手机端挂上后处理 composer，含 `EffectPass`（泛光 + 暗角）
+- 手机端挂后处理 composer，含 `EffectPass`（泛光 + 暗角）
 - 渲染循环 60fps 上限生效（`__CT.fpsCap === 60`）
 - 帧率不足时自动降分辨率，且后处理始终开启（关掉会冻结画面）
 - 降级后画面仍正常渲染（平均亮度 > 3，非黑屏）
 - 桌面端不受影响：composer 照旧、无 fps 上限、无手机泛光参数、像素比仍为 1
+
+**低端机自动 lite（12 项）**
+
+- 高配手机（8 核 / 8GB）：`__CT_LITE=false`、挂后处理、60fps 上限
+- 低配手机（4 核 / 4GB）：`__CT_LITE=true`、不挂后处理、仍开 60fps 上限
+- 手动 `?lite=1` 仍可强制轻量（不挂后处理）
+- 桌面端：不注入 lite、泛光照旧、无 fps 上限
 
 手动验证建议（Chrome DevTools）：
 
