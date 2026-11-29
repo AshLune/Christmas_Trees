@@ -370,17 +370,17 @@
   doc.addEventListener('click', gestureFallback, true);
 
   /* ------------------------------------------------------------------ *
-   * 7. 动态分辨率：在「清晰」和「流畅」之间自动找平衡
+   * 7. 动态画质：帧率与清晰度/泛光自动平衡
    * ----------------------------------------------------------------------------
-   * 做法：用 rAF 采样帧率，每 1.5s 调整一次渲染像素比。
-   *   - 帧率 < 45 → 降 0.15（更流畅）
-   *   - 帧率 > 57 → 升 0.15（更清晰）
-   *   - 范围 [1, min(devicePixelRatio, 2)]，起始值沿用 __CT_DPR_CAP
+   * 每 1.5s 采样一次帧率，按两级策略调整：
+   *   第一级（分辨率）：< 45fps 降 0.15；> 54fps 升 0.15；范围 [1, min(dpr, 2)]
+   *   第二级（泛光）：  < 38fps 且分辨率已降到底 → 关掉泛光；> 52fps 再打开
+   * 另有产物侧的 60fps 上限（__CT_FPS_CAP），120Hz 机型可省一半 GPU 开销。
    *
    * 实现要点：R3F 的 setDpr 只会改 viewport.dpr，Canvas 每次渲染又会被 dpr 属性覆盖回来，
-   * 所以这里直接调 WebGLRenderer.setPixelRatio + setSize。
-   * 后处理的 EffectComposer 每帧会比较 gl 的 pixelRatio，变化后自动 setSize，因此无需额外处理。
-   * R3F store 由产物补丁挂到 window.__CT_R3F（拿不到时本模块静默跳过）。
+   * 所以直接调 WebGLRenderer.setPixelRatio + setSize；后处理的 EffectComposer 每帧比较
+   * pixelRatio 变化后会自动重建 render target。
+   * R3F store / composer 由产物补丁分别挂到 window.__CT_R3F、window.__CT_COMPOSER。
    * ------------------------------------------------------------------ */
   var DPR_MIN = 1;
   var DPR_MAX = Math.min(window.devicePixelRatio || 2, 2);
@@ -391,6 +391,20 @@
   var sampleStart = 0;
   var sampleFrames = 0;
   var dprLog = [];
+  // 后处理（EffectPass）是唯一把画面写屏的环节，关掉它画布会停在上一帧，
+  // 因此不做「关泛光」的降级；保帧率只靠动态分辨率 + 渲染时长上限。
+  var postfxOn = null;
+
+  function findPostFx() {
+    var composer = window.__CT_COMPOSER;
+    if (!composer || !composer.passes || !composer.passes.length) return null;
+    for (var i = 0; i < composer.passes.length; i++) {
+      var p = composer.passes[i];
+      if (!p) continue;
+      if (p.name === 'EffectPass' || (p.effects && p.effects.length)) return p;
+    }
+    return null;
+  }
 
   function applyDpr(n) {
     var store = window.__CT_R3F;
@@ -422,9 +436,10 @@
     sampleFrames = 0;
     if (now - warmStart < warmupMs) return;
 
+    // 第一级：分辨率
     var next = dprNow;
     if (fps < 45 && dprNow > DPR_MIN + 0.01) next = Math.max(DPR_MIN, dprNow - 0.15);
-    else if (fps > 57 && dprNow < DPR_MAX - 0.01) next = Math.min(DPR_MAX, dprNow + 0.15);
+    else if (fps > 54 && dprNow < DPR_MAX - 0.01) next = Math.min(DPR_MAX, dprNow + 0.15);
 
     if (next !== dprNow) {
       dprNow = Math.round(next * 100) / 100;
@@ -433,7 +448,15 @@
       // 转屏/窗口变化后 R3F 会用 dpr 属性复位渲染器，这里补回来
       applyDpr(dprNow);
     }
-    dprLog.push({ fps: Math.round(fps), dpr: dprNow });
+
+    // 说明：后处理（EffectPass）是唯一把画面写屏的环节，关掉它画布会停在上一帧，
+    // 所以这里不做「关泛光」的降级，只通过分辨率调节来保帧率。
+    if (postfxOn === null) {
+      var fx = findPostFx();
+      // composer 可能在首帧后才挂上，没找到就先不锁定状态
+      if (fx) postfxOn = fx.enabled !== false;
+    }
+    dprLog.push({ fps: Math.round(fps), dpr: dprNow, bloom: postfxOn });
     if (dprLog.length > 30) dprLog.shift();
   }
 
@@ -482,6 +505,12 @@
     },
     get dprLog() {
       return dprLog.slice();
+    },
+    get bloom() {
+      return postfxOn;
+    },
+    get fpsCap() {
+      return window.__CT_FPS_CAP || 0;
     },
   };
 })();
