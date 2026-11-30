@@ -3,7 +3,7 @@
 > 3D 交互式圣诞树：粒子树体、流动灯带、飘雪、回忆相册，桌面端支持摄像头手势识别，
 > 手机端改为原生触摸操作。基于原桌面版二次开发，桌面体验保持不变。
 
-**在线预览**：<https://ashlune.github.io/Christmas_Trees/>
+**在线预览**：<https://ashlune.github.io/Christmas_Trees/>　|　**版本**：v1.0.0　|　**许可证**：[MIT](LICENSE)
 
 ## 功能
 
@@ -79,8 +79,14 @@ GitHub Pages（`main` 分支、根目录），推送后自动构建。
 - 手机端与桌面端渲染参数完全一致（粒子数、泛光、像素比），因此低端机型帧率受 GPU 限制；
   需要轻量档可手动加 `?lite=1`（粒子与后处理降配）
 
-## 素材与授权
+## 许可证与素材
 
-- 背景音乐：**Ikson - Christmas**，版权归原作者，仅作演示用途
-- 场景与素材：来自原桌面版项目，本仓库仅做手机端适配与交互调整
-- 本仓库未声明开源许可证；如需商用，请先自行确认音乐与素材的授权
+本仓库的适配层代码与文档以 [MIT](LICENSE) 许可发布；以下内容不在该许可范围内，版权归各自作者：
+
+| 内容 | 来源 / 说明 |
+| --- | --- |
+| `assets/index-*.js`、`assets/index-*.css` | 由上游项目构建生成的产物 |
+| `mediapipe/` | MediaPipe（Google，Apache-2.0） |
+| `audio/christmas-by-ikson.mp3` | Ikson - Christmas，仅作演示用途 |
+
+商用前请自行确认上述第三方素材的授权。

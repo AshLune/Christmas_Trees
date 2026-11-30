@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+*.jpg binary
+*.png binary
+*.mp3 binary
+*.wasm binary
+*.data binary
+*.tflite binary
+*.binarypb binary

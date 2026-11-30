@@ -162,7 +162,12 @@ function start() {
     if (canvas.dataset.ctBound) return true;
     canvas.dataset.ctBound = '1';
     // 全部 passive：本层不阻止默认行为，旋转/缩放交给 OrbitControls
-    const handlers = { touchstart: onTouchStart, touchmove: onTouchMove, touchend: onTouchEnd, touchcancel: onTouchEnd };
+    const handlers = {
+      touchstart: onTouchStart,
+      touchmove: onTouchMove,
+      touchend: onTouchEnd,
+      touchcancel: onTouchEnd,
+    };
     Object.keys(handlers).forEach((type) => canvas.addEventListener(type, handlers[type], { passive: true }));
     return true;
   };
