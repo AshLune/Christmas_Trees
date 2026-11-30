@@ -26,7 +26,7 @@
       /* ------------------------------------------------------------------
        * 触屏环境探测：必须早于 bundle 执行，bundle 会读取这几个全局变量
        *   __CT_TOUCH        → 是否触屏设备
-       *   __CT_DPR_CAP      → 渲染像素比上限（手机降到 1.5，减少 GPU 压力）
+       *   __CT_DPR_CAP      → 渲染像素比上限（与桌面一致，min(devicePixelRatio, 2)）
        *   __CT_HINT         → 底部操作提示文案（空字符串时 bundle 用桌面版文案）
        *   __CT_DELETE_HINT  → 相册删除提示文案（同上）
        *   __CT_CAM_Y/Z      → 竖屏初始机位（不设置时 bundle 用桌面机位）
@@ -37,7 +37,7 @@
           : false;
         var touch = coarse || (navigator.maxTouchPoints || 0) > 0;
         window.__CT_TOUCH = touch;
-        window.__CT_DPR_CAP = touch ? 1.5 : 2;
+        window.__CT_DPR_CAP = 2;
         // 手机端优先使用高性能 GPU 档位（桌面保持默认）
         window.__CT_GL_POWER = touch ? 'high-performance' : 'default';
         window.__CT_HINT = touch ? '单指旋转 · 双指缩放 · 长按绽放' : '';
@@ -72,31 +72,14 @@
           window.__CT_FRAME_SCALE = Math.round(Math.max(0.9, Math.min(2.5, frameScale)) * 100) / 100;
 
           /*
-           * 性能与画质（手机端）：
-           *   __CT_LITE         → 低端机自动进轻量模式（原版只有 ?lite 参数能触发，
-           *                        粒子 6000→1500、礼盒/铃铛 220→80、星点 1400→400、雪 4000→1500）
-           *   __CT_FPS_CAP      → 渲染循环上限 60fps（120Hz 机型省一半 GPU 开销，也少发热降频）
-           *   __CT_BLOOM_*      → 泛光的层数/分辨率比例（桌面默认 8 / 0.5，手机 6 / 0.4）
-           *                       低端机不挂后处理，保持最省
+           * 手机端渲染路径与桌面端完全一致：
+           *   - 不做任何画质降级（不自动 lite、不降泛光、不降分辨率）
+           *   - 渲染像素比同为 min(devicePixelRatio, 2)（竖屏 390×844@3x 即 2.0）
+           *   - 泛光参数沿用原版：levels 8 / resolutionScale 0.5
+           * 唯一的性能措施是渲染循环上限 60fps：不改变任何画面像素，只是避免
+           * 120Hz 机型把同一帧渲染两遍（省 GPU、少发热降频）。
            */
-          var lowEnd =
-            !!window.__CT_TOUCH &&
-            ((navigator.deviceMemory && navigator.deviceMemory <= 4) ||
-              (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4));
-          // 手动 ?lite=1 优先：用户要求轻量时不再挂后处理
-          var urlLite = false;
-          try {
-            urlLite = new URLSearchParams(window.location.search).has('lite');
-          } catch (e) {
-            urlLite = false;
-          }
-          window.__CT_LITE = lowEnd || urlLite;
           window.__CT_FPS_CAP = 60;
-          window.__CT_BLOOM_MOBILE = !(lowEnd || urlLite);
-          window.__CT_BLOOM_LEVELS = 6;
-          window.__CT_BLOOM_RES = 0.4;
-          window.__CT_BLOOM_INTENSITY = 0.95;
-          window.__CT_BLOOM_RADIUS = 0.6;
 
           document.documentElement.classList.add('ct-touch');
         }
