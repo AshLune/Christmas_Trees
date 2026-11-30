@@ -87,7 +87,7 @@
 
 | # | 原代码 | 补丁后 | 作用 |
 | --- | --- | --- | --- |
-| 1 | `children:"拖动旋转 · 滚轮缩放 · 按住鼠标让星光绽放"` | `children:window.__CT_HINT\|\|"…"` | 手机端提示文案换成「单指旋转 · 双指缩放 · 长按绽放」 |
+| 1 | `children:"拖动旋转 · 滚轮缩放 · 按住鼠标让星光绽放"` | `children:window.__CT_HINT\|\|"拖动旋转 · 滚轮缩放 · 按住绽放"` | 手机端用 `__CT_HINT` 覆盖；桌面端文案简化为「拖动旋转 · 滚轮缩放 · 按住绽放」 |
 | 2 | `dpr:[1,2]` | `dpr:[1,window.__CT_DPR_CAP\|\|2]` | 渲染像素比上限可配；手机端也设为 2，与桌面一致 |
 | 3 | `children:"支持 JPG / PNG / WEBP，…悬停可删除"` | `children:window.__CT_DELETE_HINT\|\|"…"` | 手机端文案改成「点右上角图标删除」 |
 | 4 | `camera:{position:[0,1.5,22],fov:45}` | `camera:{position:[0,window.__CT_CAM_Y\|\|1.5,window.__CT_CAM_Z\|\|22],fov:45}` | 竖屏按屏幕比例把初始机位拉远/抬高，避免树顶被标题压住、底座出画 |
