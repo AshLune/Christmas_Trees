@@ -76,7 +76,7 @@
   - 增加 `theme-color`、`apple-mobile-web-app-*`、内联 SVG favicon、`format-detection`
   - 增加早期内联脚本：探测触屏、写入 `__CT_TOUCH` / `__CT_DPR_CAP` / `__CT_GL_POWER` / `__CT_CAM_Y` /
     `__CT_CAM_Z` / `__CT_HINT` / `__CT_DELETE_HINT` / `__CT_FRAME_DIST` / `__CT_FRAME_SCALE`
-  - 引入 `assets/mobile.css` 与 `assets/mobile.js`
+  - 引入 `assets/mobile.css` 与 `assets/mobile.js`（带 `?v=` 版本号，便于更新后强制刷新）
   - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`
   - 用一段内联样式隐藏右上角「圣诞树模式 / 星光漂浮模式」状态卡片
     （纯展示元素，模式仍可在设置面板切换；选择器用的是它独有的 Tailwind 类组合）
