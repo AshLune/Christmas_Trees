@@ -104,6 +104,14 @@
       #root {
         height: 100%;
       }
+      /*
+       * 隐藏右上角的「圣诞树模式 / 星光漂浮模式」状态卡片。
+       * 该卡片是纯展示（模式仍可在设置面板里切换），去掉后顶栏只剩相机与设置两个按钮。
+       * 选择器用的是它独有的 Tailwind 类组合，已确认整份产物中唯一。
+       */
+      .backdrop-blur-md.border.px-3.py-2.rounded-xl.flex.items-center.gap-4.text-xs {
+        display: none !important;
+      }
       canvas {
         touch-action: none;
       }

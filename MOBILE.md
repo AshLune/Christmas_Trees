@@ -78,6 +78,8 @@
     `__CT_CAM_Z` / `__CT_HINT` / `__CT_DELETE_HINT` / `__CT_FRAME_DIST` / `__CT_FRAME_SCALE`
   - 引入 `assets/mobile.css` 与 `assets/mobile.js`
   - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`
+  - 用一段内联样式隐藏右上角「圣诞树模式 / 星光漂浮模式」状态卡片
+    （纯展示元素，模式仍可在设置面板切换；选择器用的是它独有的 Tailwind 类组合）
 
 ### 打包产物 `assets/index-CZPyPNXc.js` 的 10 处补丁
 
@@ -114,6 +116,7 @@
 - **长按系统行为**：`user-select:none`、`-webkit-touch-callout:none`、`-webkit-tap-highlight-color:transparent`，
   并拦截 `contextmenu`，避免长按选中文字/弹出系统菜单
 - **转屏/地址栏变化**：监听 `orientationchange`、`visualViewport.resize`，节流后派发 `resize` 让 three.js 重新测量画布
+- **右上角模式卡片**：已隐藏，顶栏只剩相机与设置两个按钮（`index.html` 内联样式，桌面与手机同时生效）
 
 ## 五、渲染效果：与桌面端完全一致
 
@@ -194,6 +197,14 @@
 - 唯一性能措施是渲染上限 60fps（`__CT.fpsCap === 60`），不改变像素
 - 桌面端对照：同样的泛光参数与后处理、像素比 1、无 fps 上限、无 lite 覆盖
 - 手机端无 JS 报错
+
+**右上角模式卡片隐藏（10 项）**
+
+- 桌面 / 手机：该卡片 `display:none`，选择器只命中 1 个元素
+- 桌面 / 手机：页面中不存在可见的「圣诞树模式 / 星光漂浮模式」文本
+- 相机按钮、标题、倒计时、回忆相册按钮均不受影响
+- 两端均无 JS 报错
+
 手动验证建议（Chrome DevTools）：
 
 1. 打开设备工具栏，选 iPhone 14 Pro 等机型（开启 Touch 模拟）
