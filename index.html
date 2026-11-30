@@ -112,6 +112,18 @@
       .backdrop-blur-md.border.px-3.py-2.rounded-xl.flex.items-center.gap-4.text-xs {
         display: none !important;
       }
+      /*
+       * 「手势控制」摄像头按钮已移入「回忆相册」所在容器：贴在相册按钮正右侧，间距 14px。
+       * 容器是 position:relative，left:100% 正好是相册按钮右边缘。
+       */
+      [data-ct-cam] {
+        position: absolute !important;
+        left: calc(100% + 14px) !important;
+        top: 50% !important;
+        transform: translateY(-50%) !important;
+        margin: 0 !important;
+        z-index: 2;
+      }
       canvas {
         touch-action: none;
       }
