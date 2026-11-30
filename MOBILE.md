@@ -81,7 +81,7 @@
   - 用一段内联样式隐藏右上角「圣诞树模式 / 星光漂浮模式」状态卡片
     （纯展示元素，模式仍可在设置面板切换；选择器用的是它独有的 Tailwind 类组合）
 
-### 打包产物 `assets/index-CZPyPNXc.js` 的 13 处补丁
+### 打包产物 `assets/index-CZPyPNXc.js` 的 14 处补丁
 
 补丁都是「把写死的常量/行为改成由 `window.__CT_*` 控制」，不设置这些全局变量时保持原有行为：
 
@@ -99,7 +99,8 @@
 | 10 | `z({composer:ce,normalPass:j,downSamplingPass:fe})` | 追加 `,window.__CT_COMPOSER=ce` | 暴露后处理 composer（只读诊断用） |
 | 11 | 右上角按钮组里的摄像头 `<button>` | 移进相册容器并加 `data-ct-cam` | 把「手势控制」按钮放到「回忆相册」正右侧 |
 | 12 | 星形起点角 `f=s/10*Math.PI*2-Math.PI/2` | `+Math.PI/2` | 五角星改为单尖端朝上的正姿 |
-| 13 | 相册按钮 className 里的 ounded-full | ounded-xl | 与「手势控制」卡片统一圆角（12px） |
+| 13 | 相册按钮 className 里的 `rounded-full` | `rounded-xl` | 与「手势控制」卡片统一圆角（12px） |
+| 14 | 指针处的 3D `ringGeometry` mesh（`position:[m*10,g*10,5]`） | 整段移除 | 去掉光标旁边多出来的那个圆环，只保留 DOM 光标圆环 |
 
 > 想回退：把表格右侧替换回左侧即可（每处字符串都是唯一的）。
 > 手势识别相关补丁（帧输入、摄像头等待次数）已全部回退，产物中不再残留。
@@ -211,6 +212,13 @@
 - 桌面 1280px 与手机 390px 都在视口内
 - 设置按钮仍在右上角（right ≈ 视口宽 - 12px）
 - 点击后手机弹出降级提示、桌面端正常触发原逻辑
+
+**指针圆环唯一（5 项）**
+
+- 场景里不再有跟随指针的 3D ringGeometry（原先 position:[m*10,g*10,5] 那个）
+- 地面那圈光晕 ringGeometry（y≈-7.8）仍保留
+- DOM 光标圆环仍在（32×32，圆 + 白点），位置与鼠标一致
+- 无 JS 报错
 
 **卡片圆角统一（10 项）**
 
