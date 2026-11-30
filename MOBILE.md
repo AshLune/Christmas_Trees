@@ -65,16 +65,16 @@
 
 ### 新增
 
-- `assets/mobile.css`：手机端样式层，所有规则都限定在 `.ct-touch` 或窄屏媒体查询下
-- `assets/mobile.js`：触屏适配层（长按绽放、合成鼠标事件拦截、HUD 打标、视口变化重算、
-  手机端手势降级提示、轻提示组件）
+- `assets/mobile.css`：手机端样式层，所有规则都限定在 `.ct-touch` 或窄屏媒体查询下（10 节，按功能编号）
+- `assets/mobile.js`：触屏适配层（ES module，无 IIFE；长按绽放、合成鼠标事件拦截、HUD 打标、
+  视口变化重算、手势降级提示、轻提示）
 
 ### 修改
 
 - `index.html`
   - `viewport` 增加 `viewport-fit=cover`、`maximum-scale=1`、`user-scalable=no`
   - 增加 `theme-color`、`apple-mobile-web-app-*`、内联 SVG favicon、`format-detection`
-  - 增加早期内联脚本：探测触屏、写入 `__CT_TOUCH` / `__CT_DPR_CAP` / `__CT_GL_POWER` / `__CT_CAM_Y` /
+  - 增加早期内联脚本：探测触屏、写入 `__CT_DPR_CAP` / `__CT_GL_POWER` / `__CT_FPS_CAP` /
     `__CT_CAM_Z` / `__CT_HINT` / `__CT_DELETE_HINT` / `__CT_FRAME_DIST` / `__CT_FRAME_SCALE`
   - 引入 `assets/mobile.css` 与 `assets/mobile.js`（带 `?v=` 版本号，便于更新后强制刷新）
   - 基础样式补充：`html,body{height:100%;overscroll-behavior:none}`、`#root{height:100%}`

@@ -126,7 +126,7 @@
   }
 }
 
-/* ---------- 6b. 相册缩略图的“删除”依赖 hover，手机上永远点不到 ---------- */
+/* ---------- 6. 相册缩略图删除按钮：hover 在手机上不可用，改为常驻 ---------- */
 /* 改成右上角常驻的小圆形删除按钮（同时解除 HUD 按钮 40px 的最小尺寸约束） */
 .ct-touch [data-ct='album'] button[class*='group-hover:opacity-100'] {
   opacity: 1;
@@ -147,7 +147,7 @@
   height: 11px;
 }
 
-/* ---------- 6c. 320~360px 机型：倒计时胶囊压紧，避免折成两行太占地方 ---------- */
+/* ---------- 6. 320~360px 机型：倒计时胶囊压紧 ---------- */
 @media (max-width: 380px) {
   .ct-touch [data-ct='hud'] span[class*='backdrop-blur-md'][class*='rounded-md'] {
     font-size: 10px;
@@ -179,14 +179,8 @@
   }
 }
 
-/* ---------- 8. 右上角状态胶囊：小屏压缩，倒计时允许换行 ---------- */
+/* ---------- 8. 小屏：倒计时胶囊允许换行 ---------- */
 @media (max-width: 480px) {
-  .ct-touch [data-ct='status'] {
-    padding: 6px 10px;
-    gap: 8px;
-    font-size: 10px;
-  }
-
   .ct-touch [data-ct='hud'] [class*='gap-1.5'] {
     flex-wrap: wrap;
     gap: 4px;
@@ -275,7 +269,7 @@
   user-drag: none;
 }
 
-/* ---------- 11. 轻提示（toast）：iOS 上的手势降级说明等 ---------- */
+/* ---------- 11. 轻提示（toast）：手势降级说明等 ---------- */
 .ct-toast {
   position: fixed;
   left: 50%;

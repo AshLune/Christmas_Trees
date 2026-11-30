@@ -24,65 +24,49 @@
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500;1,700&family=Noto+Serif+SC:wght@400;600;700&family=Cormorant+Garamond:ital@1&display=swap" rel="stylesheet">
     <script>
       /* ------------------------------------------------------------------
-       * 触屏环境探测：必须早于 bundle 执行，bundle 会读取这几个全局变量
-       *   __CT_TOUCH        → 是否触屏设备
-       *   __CT_DPR_CAP      → 渲染像素比上限（与桌面一致，min(devicePixelRatio, 2)）
-       *   __CT_HINT         → 底部操作提示文案（空字符串时 bundle 用桌面版文案）
-       *   __CT_DELETE_HINT  → 相册删除提示文案（同上）
-       *   __CT_CAM_Y/Z      → 竖屏初始机位（不设置时 bundle 用桌面机位）
+       * 触屏环境探测：必须早于 bundle 执行，bundle 读取以下全局变量
+       *   __CT_DPR_CAP     渲染像素比上限（与桌面一致：min(devicePixelRatio, 2)）
+       *   __CT_GL_POWER    GPU 档位（手机 high-performance，桌面 default）
+       *   __CT_FPS_CAP     渲染帧率上限（仅手机端 60fps）
+       *   __CT_HINT        底部操作提示文案（空串时用 bundle 的桌面文案）
+       *   __CT_DELETE_HINT 相册删除提示文案（同上）
+       *   __CT_CAM_Y/Z     竖屏初始机位
+       *   __CT_FRAME_*     相框放大时的距离与倍率
        * ------------------------------------------------------------------ */
       (function () {
-        var coarse = window.matchMedia
-          ? window.matchMedia('(pointer: coarse)').matches
-          : false;
-        var touch = coarse || (navigator.maxTouchPoints || 0) > 0;
-        window.__CT_TOUCH = touch;
+        var touch =
+          (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false) ||
+          (navigator.maxTouchPoints || 0) > 0;
+
         window.__CT_DPR_CAP = 2;
-        // 手机端优先使用高性能 GPU 档位（桌面保持默认）
         window.__CT_GL_POWER = touch ? 'high-performance' : 'default';
         window.__CT_HINT = touch ? '单指旋转 · 双指缩放 · 长按绽放' : '';
-        window.__CT_DELETE_HINT = touch
-          ? '支持 JPG / PNG / WEBP，照片保存在本机浏览器，点右上角图标删除'
-          : '';
-        if (touch) {
-          /*
-           * 竖屏取景：桌面默认机位 (0, 1.5, 22) 是按 16:10 调的，
-           * 搬到 2.16 的竖屏上树会顶到标题、底座出画。
-           * 这里按「越高越远、越高越抬高机位」线性插值：
-           *   aspect 1.6（桌面/平板）→ 保持原机位
-           *   aspect 2.16（主流竖屏手机）→ 拉远到 30、机位抬到 4
-           */
-          var aspect = window.innerHeight / Math.max(1, window.innerWidth);
-          var t = Math.min(1, Math.max(0, (aspect - 1.6) / 0.56));
-          window.__CT_CAM_Z = Math.round(22 * (1 + 0.364 * t) * 100) / 100;
-          window.__CT_CAM_Y = Math.round((1.5 + 2.5 * t) * 100) / 100;
+        window.__CT_DELETE_HINT = touch ? '支持 JPG / PNG / WEBP，照片保存在本机浏览器，点右上角图标删除' : '';
+        if (!touch) return;
 
-          /*
-           * 长按相框时的放大：桌面是「距离 5、放大 2.5 倍」，这个倍率在 16:10 屏上正好，
-           * 搬到竖屏手机上相框宽度会超出屏幕（只能看到一半）。
-           * 这里把相框放远到 7，并按屏幕宽高比反推最大倍率，保证整张相框留 22% 边距完整显示。
-           *   竖屏 390×844 → 可见宽度约 2.68，倍率约 1.74（相框占屏宽 76%）
-           *   横屏 844×390 → 倍率封顶 2.5，与桌面一致
-           */
-          var frameDist = 7;
-          var fovRad = (45 * Math.PI) / 180;
-          var visibleW = 2 * frameDist * Math.tan(fovRad / 2) * (window.innerWidth / Math.max(1, window.innerHeight));
-          var frameScale = (visibleW * 0.78) / 1.2; // 相框约 1.2 个世界单位宽
-          window.__CT_FRAME_DIST = frameDist;
-          window.__CT_FRAME_SCALE = Math.round(Math.max(0.9, Math.min(2.5, frameScale)) * 100) / 100;
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
 
-          /*
-           * 手机端渲染路径与桌面端完全一致：
-           *   - 不做任何画质降级（不自动 lite、不降泛光、不降分辨率）
-           *   - 渲染像素比同为 min(devicePixelRatio, 2)（竖屏 390×844@3x 即 2.0）
-           *   - 泛光参数沿用原版：levels 8 / resolutionScale 0.5
-           * 唯一的性能措施是渲染循环上限 60fps：不改变任何画面像素，只是避免
-           * 120Hz 机型把同一帧渲染两遍（省 GPU、少发热降频）。
-           */
-          window.__CT_FPS_CAP = 60;
+        // 竖屏取景：桌面机位 (0,1.5,22) 按 16:10 调，搬到竖屏会顶标题、底座出画。
+        // 按「越高越远、越高越抬高」线性插值：aspect 1.6 保持原样，2.16 拉远到 30、抬到 4。
+        var aspect = vh / Math.max(1, vw);
+        var t = Math.min(1, Math.max(0, (aspect - 1.6) / 0.56));
+        window.__CT_CAM_Z = Math.round(22 * (1 + 0.364 * t) * 100) / 100;
+        window.__CT_CAM_Y = Math.round((1.5 + 2.5 * t) * 100) / 100;
 
-          document.documentElement.classList.add('ct-touch');
-        }
+        // 相框放大：桌面是「距离 5 / 倍率 2.5」，竖屏会把相框撑出画面。
+        // 改为距离 7，并按可见宽度反推倍率，保证整框留约 22% 边距。
+        var FRAME_DIST = 7;
+        var FRAME_W = 1.2; // 相框世界宽度
+        var visibleW = 2 * FRAME_DIST * Math.tan((45 * Math.PI) / 360) * (vw / Math.max(1, vh));
+        window.__CT_FRAME_DIST = FRAME_DIST;
+        window.__CT_FRAME_SCALE = Math.round(Math.min(2.5, Math.max(0.9, (visibleW * 0.78) / FRAME_W)) * 100) / 100;
+
+        // 手机端渲染与桌面完全一致（不降画质），唯一措施是 60fps 上限：
+        // 避免 120Hz 机型把同一帧渲染两遍，省 GPU 与发热，像素不变。
+        window.__CT_FPS_CAP = 60;
+
+        document.documentElement.classList.add('ct-touch');
       })();
     </script>
     <style>
@@ -143,11 +127,11 @@
         100% { background-position: 0% 200%; }
       }
     </style>
-    <script type="module" crossorigin src="./assets/index-CZPyPNXc.js?v=2025-11-30e"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BeE7YxDE.css?v=2025-11-30e">
+    <script type="module" crossorigin src="./assets/index-CZPyPNXc.js?v=2025-12-01a"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BeE7YxDE.css?v=2025-12-01a">
     <!-- 手机端适配层：仅在触屏设备上生效，桌面端不受影响 -->
-    <link rel="stylesheet" href="./assets/mobile.css?v=2025-11-30e">
-    <script type="module" src="./assets/mobile.js?v=2025-11-30e"></script>
+    <link rel="stylesheet" href="./assets/mobile.css?v=2025-12-01a">
+    <script type="module" src="./assets/mobile.js?v=2025-12-01a"></script>
   </head>
   <body>
     <div id="root"></div>
