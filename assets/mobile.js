@@ -248,6 +248,20 @@ function start() {
   /* ---- 启动 ---- */
   new MutationObserver(scheduleScan).observe(root, { childList: true, subtree: true });
 
+  // 手机端进入即播放音乐：iOS/Android 只允许在用户手势里启动音频，
+  // 应用自带的「自动播放被拦截」降级会把音量静音，这里在首次点击/触摸时补一次播放。
+  const unlockAudio = () => {
+    const audio = window.__christmasAudio;
+    if (audio) {
+      audio.muted = false;
+      if (audio.paused) audio.play().catch(() => {});
+    }
+    doc.removeEventListener('touchend', unlockAudio, true);
+    doc.removeEventListener('click', unlockAudio, true);
+  };
+  doc.addEventListener('touchend', unlockAudio, true);
+  doc.addEventListener('click', unlockAudio, true);
+
   // Canvas 由 R3F 在 Suspense 之后挂载，可能晚于本脚本
   if (!bindCanvas()) {
     const watch = setInterval(() => bindCanvas() && clearInterval(watch), 200);
