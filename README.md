@@ -41,7 +41,7 @@
 ```
 index.html                  入口（触屏探测内联脚本 + 少量全局样式）
 assets/
-  index-c3883aff.js         Vite 打包产物（含适配补丁，文件名即内容哈希）
+  index-bcaf2b40.js         Vite 打包产物（含适配补丁，文件名即内容哈希）
   index-BeE7YxDE.css        Tailwind 产物
   mobile.js                 手机端触摸层（长按绽放、事件守卫、HUD 打标、降级提示）
   mobile.css                手机端样式层（安全区、底部抽屉、相册、长按反馈）
