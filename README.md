@@ -3,7 +3,7 @@
 > 一棵可以转、可以点、可以放照片的 3D 圣诞树。桌面端支持摄像头手势识别，手机端用原生触摸操作，
 > 两端渲染效果一致。仓库是**可直接部署的静态站点**，Fork 或「Use this template」后改个名字就能用。
 
-**在线预览**：<https://ashlune.github.io/Christmas_Trees/>　|　**版本**：v1.1.0　|　**许可**：[MIT](LICENSE)
+**在线预览**：<https://ashlune.github.io/Christmas_Trees/>　|　**版本**：v1.2.0　|　**许可**：[MIT](LICENSE)
 
 ## 特性
 
