@@ -3,7 +3,7 @@
 > 一棵可以转、可以点、可以放照片的 3D 圣诞树。桌面端支持摄像头手势识别，手机端用原生触摸操作，
 > 两端渲染效果一致。仓库是**可直接部署的静态站点**，Fork 或「Use this template」后改个名字就能用。
 
-**在线预览**：<https://ashlune.github.io/Christmas_Trees/>　|　**版本**：v1.2.0　|　**许可**：[MIT](LICENSE)
+**在线预览**：<https://ashlune.github.io/Christmas_Trees/>　|　**版本**：v1.3.0　|　**许可**：[MIT](LICENSE)
 
 ## 特性
 
@@ -83,6 +83,8 @@ mv assets/index-*.js "assets/index-$HASH.js"
 
 留空数组或不写这行时，相册回退到原来的 8 张占位卡片。
 
+> 换图后如果浏览器仍显示旧图，是缓存造成的：把文件名改掉（推荐，沿用 `01-xxx.jpg` 风格即可），或在 URL 后面加 `?v=2` 之类参数。
+
 ### 4. 调整手机端表现
 
 | 需求 | 做法 |
@@ -153,4 +155,6 @@ GitHub Pages（`main` 分支、根目录），推送后自动构建。
 
 ## 许可与素材
 
-代码与文档以 [MIT](LICENSE) 发布；第三方素材（产物、MediaPipe、音乐）的版权与授权见 [NOTICE.md](NOTICE.md)。
+代码、文档与 `gallery/` 中的示例照片以 [MIT](LICENSE) 发布；第三方素材（产物、MediaPipe、音乐）的版权与授权见 [NOTICE.md](NOTICE.md)。
+
+> `gallery/` 里的 4 张照片只是演示用的示例图，正式使用时建议换成你自己的照片。

@@ -41,6 +41,9 @@ assets/index-*.js       打包产物（内容哈希命名；含 16 处字符串�
 assets/index-*.css      Tailwind 产物（未改动）
 assets/mobile.js        触屏层：长按绽放 / 事件守卫 / HUD 打标 / 视口重算 / 降级提示
 assets/mobile.css       手机端样式：安全区、抽屉、相册、蓄力环、toast
+gallery/                回忆相册的示例照片（通过 window.__CT_GALLERY 指定）
+audio/                  背景音乐
+mediapipe/              摄像头手势引擎（仅桌面端按需加载）
 ```
 
 打包产物的 16 处补丁，全部是「写死常量 → `window.__CT_*` 可配」，不设变量时保持原行为：

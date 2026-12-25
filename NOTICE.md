@@ -5,6 +5,7 @@
 - `index.html`
 - `assets/mobile.js`、`assets/mobile.css`
 - `README.md`、`MOBILE.md`、`NOTICE.md`
+- `gallery/*.jpg`（演示用示例照片，可自由替换）
 
 以下内容**不在** MIT 许可范围内，版权归各自作者所有：
 
